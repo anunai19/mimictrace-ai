@@ -1,0 +1,201 @@
+% MimicTrace AI — academically honest IEEE-style conference paper draft.
+% No IEEE acceptance, publication, production readiness, or external validation is claimed.
+% Compile with pdfLaTeX + IEEEtran; confirm target-venue rules and author metadata before submission.
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{seqsplit}
+\usepackage{url}
+
+\title{MimicTrace AI: Explainable Multi-Signal Website Impersonation and Phishing Assessment}
+\author{\IEEEauthorblockN{Anunai Singh Suman}
+\IEEEauthorblockA{Affiliation and contact email to be confirmed before submission}}
+\begin{document}
+\sloppy
+\emergencystretch=1em
+\maketitle
+
+\begin{abstract}
+Phishing and website impersonation can combine deceptive domains, copied visual presentation, misleading pages, and social engineering, so a single detector is insufficient. This paper documents MimicTrace AI, a local research-oriented Flask application and Manifest~V3 browser extension that combines deterministic URL validation and ten URL features, a hash-verified optional local logistic-regression model, bounded static HTML inspection, DNS, domain/WHOIS, TLS, local text-brand, own-brand visual, and relationship evidence, then applies explicit uncertainty-aware heuristic fusion. It presents actual implemented components, API and extension behavior, security boundaries, and reproducibility controls without inventing results. The production artifact is a \texttt{StandardScaler}+\texttt{LogisticRegression} pipeline; its SHA-256, original backup, dataset, and provenance are preserved and no model is retrained. On the separate existing UCI PhiUSIIL five-fold domain-grouped evaluation recorded in project documentation, corrected phishing F1 is $0.942431 \pm 0.000583$; this is an in-dataset diagnostic, not independent real-world validation. Current automated regression status is reported separately from research evidence. \textbf{Experiment~A, investigating eight proposed hostname-structure features, is PENDING/NOT READY}: no candidate result, approved numeric $\delta_{F1}$, false-positive budget, fold-consistency rule, complete parser freeze, preregistration, supervisor approval, or independent external evaluation exists. The paper is a draft, not an IEEE-accepted or production-ready submission.
+\end{abstract}
+
+\begin{IEEEkeywords}
+phishing detection, website impersonation, evidence fusion, explainable AI, URL analysis, logistic regression, perceptual hashing, browser extension, uncertainty, cybersecurity
+\end{IEEEkeywords}
+
+\section{Introduction}
+Phishing remains a practical security problem because attackers imitate familiar brands, register look-alike domains, use encoded or misleading URLs, and request credentials. Browser users rarely inspect DNS, certificate metadata, form destinations, and hostname structure. A useful research system should expose which evidence was observed, which was unavailable, and why a verdict was reached, rather than hide everything behind one score. It should also not convert missing evidence into safety.
+
+MimicTrace AI is an academic research and demonstration prototype, not production security software. Its local Flask backend exposes standard, lightweight, and deeper analysis; its web dashboard and Manifest~V3 extension use that backend. The extension default and required local backend origin in this working copy is \texttt{http://127.0.0.1:5000}; no unverified production backend is introduced. No real malicious website is used in the documented controlled demonstration.
+
+The paper makes four contributions: (1) document the implemented multi-signal architecture and APIs; (2) describe the corrected ten-feature baseline, known root-path artifact, model integrity, and provenance; (3) explain evidence status, heuristic fusion, safe rendering, and safety-unknown behavior; and (4) transparently separate completed implementation/regression verification from pending Experiment~A and proposed future work. It does not claim novel detection performance beyond existing recorded baseline results.
+
+\section{Problem Statement}
+The task is to provide a supportable assessment, not an absolute truth label. Given a URL and optionally bounded target/page/logo evidence, produce structured findings, negative indicators, source statuses, explanations, recommended actions, and limitations. False positives can harm legitimate users; false negatives can expose users to credential theft. The system must handle malformed input, unsupported content, missing models, unavailable DNS/WHOIS/TLS/HTML, timeouts, blocked destinations, partial evidence, and failed fusion without converting failure into \texttt{likely\_safe}. It must not fetch arbitrary unsafe destinations, execute page scripts, submit forms, expose secrets, deserialize an unverified model, or claim universal brand coverage. It must remain a research aid rather than a guarantee or autonomous production blocker.
+
+\section{Literature Review}
+\subsection{URL and content phishing}
+Early lexical URL detection identifies suspicious token, hostname, encoding, and structural patterns~\cite{garera2007}. CANTINA combines page content, URL, and host-identity features~\cite{cantina2007}. Surveys organize phishing defenses around URL, content, visual similarity, infrastructure, and user factors and caution that no single signal is universally reliable~\cite{khonji2013}. The present system follows the multi-signal direction but keeps a small, auditable feature set and explicit uncertainty.
+
+\subsection{Dataset-driven classification}
+UCI PhiUSIIL provides a labelled phishing-URL corpus~\cite{uci_phiusiil}. Scikit-learn supplies pipelines, scaling, logistic regression, grouped splitting, and metrics~\cite{scikitlearn}; NumPy and pandas support numerical data~\cite{numpy,pandas}. A classical interpretable baseline is useful before claiming complex-model value. Existing project research records a root-slash collection artifact and warns that in-dataset performance is not real-world generalization. No claim is made that the chosen baseline dominates other systems.
+
+\subsection{Visual impersonation}
+PhishZoo demonstrates visual profiles for known brands~\cite{phishzoo2011}. Perceptual hashing is only one structural signal; curated references, image variation, legitimate similarity, and false matching remain risks. Pillow is used for validation/resizing~\cite{pillow}; current visual matching is deliberately own-brand only.
+
+\subsection{Web safety and explainability}
+Flask supplies the local web framework~\cite{flask}; Werkzeug provides WSGI/security utilities~\cite{werkzeug}. Chrome Manifest~V3 supplies service workers, restricted permissions, and local host permissions~\cite{chrome_mv3}. URL semantics reference RFC~3986~\cite{rfc3986}; IDNA/Punycode references are separate from proof of impersonation~\cite{rfc3492,rfc5890}; browser URL normalization is not identical to every server parser. DNS~\cite{dnspython}, WHOIS~\cite{pythonwhois}, registrable-domain extraction~\cite{tldextract}, TLS trust roots~\cite{certifi}, and model serialization~\cite{joblib} are implementation support, not evidence of legitimacy. Explainable security systems need careful attribution and uncertainty; no independent user-study finding is claimed here.
+
+\section{Existing System}
+Before the final presentation/verification pass, the working copy already contained a Flask factory; dashboard; URL analyzer; local model; HTML, brand, visual, DNS, WHOIS, TLS, and relationship modules; evidence schema/fusion; \texttt{/api/analyze}, \texttt{/api/analyze/lite}, \texttt{/api/analyze/deeper}; MV3 extension; vendored frontend; tests; model backup/provenance; dataset; deployment scaffolding; extensive stage reports; and an existing six-figure IEEE package. Existing functionality was inspected rather than replaced. Historical progress reports contain stale counts/claims and are not current evidence; \texttt{docs/CURRENT\_STATUS.md}, current source, pinned artifacts, and current regression output take precedence.
+
+Current final verified code changes are narrow: malformed/out-of-range ports are rejected before inference; deeper fusion-failure fallback includes \texttt{verdict\_reason}; fabricated/static demonstration telemetry is removed; inaccurate UI terminology (for example ``Random Forest'') is corrected; no valid-URL feature, scoring, threshold, fusion, calibration, or model change is made. New tests cover those cases. No original file or model artifact is deleted.
+
+\section{Proposed System}
+The proposed system is the existing implemented system, not a new redesign. A URL is validated/normalized; ten features are extracted; optional model evidence and source-specific evidence are retained separately; \texttt{EvidenceRecord} preserves availability; fusion returns an explainable heuristic assessment. The web and extension render the same verdict vocabulary; safe/low-concern are quiet; suspicious/high-risk warn; unknown is visible. A failure never becomes safe. Production model and detection configuration remain frozen. Future improvements in Section~\ref{sec:future} are explicitly not implemented.
+
+\section{System Architecture}\label{sec:architecture}
+Figure~\ref{fig:architecture} shows local data flow. No external production service is assumed. \texttt{app.create\_app()} registers \texttt{app.routes.main}, applies \texttt{MAX\_CONTENT\_LENGTH}, optional per-process API rate limit, \texttt{/health}, and security headers. \texttt{wsgi:app} is the production-style WSGI entry point, while \texttt{run.py} is local only. The web frontend calls same-origin \texttt{/api/analyze}, \texttt{/api/analyze/lite}, \texttt{/api/analyze/deeper}. The extension calls only local \texttt{/api/analyze/lite}. No content script or page-scraping path exists.
+
+\begin{figure}[t]
+\centering
+\fbox{\begin{minipage}{0.94\columnwidth}\small\centering
+\textbf{Web dashboard / MV3 extension}\\
+$\downarrow$ validated JSON or extension message\\
+\textbf{Flask app + app/routes.py}\\
+\texttt{/api/analyze} $\rightarrow$ URL + model\\
+\texttt{/api/analyze/lite} $\rightarrow$ URL + model + brand + fusion\\
+\texttt{/api/analyze/deeper} $\rightarrow$ bounded evidence + fusion\\
+$\downarrow$\\
+\textbf{detection/} URL, safe destination, HTML, brand, visual, EvidenceRecord, fusion\\
+$\downarrow$\\
+\textbf{intelligence/} DNS, WHOIS, verified TLS, relationship graph\\
+$\downarrow$\\
+\textbf{models/} pinned local artifact + provenance; no retraining in final workflow\\
+$\downarrow$ safe text rendering; JSON / popup / interstitial
+\end{minipage}}
+\caption{Implemented local architecture. Lite mode deliberately omits target-site network evidence; deeper mode isolates individual source failures.}
+\label{fig:architecture}
+\end{figure}
+
+\textbf{Evidence statuses.} \texttt{observed} means successfully collected under implemented bounds, not truth; \texttt{unavailable}, \texttt{error}, \texttt{not\_run}, missing, or inconclusive are not clean. \texttt{EvidenceRecord} requires source, JSON-safe observation, valid status, and non-empty uncertainty strings. Source-specific \texttt{availability} adds detail. \texttt{evidence\_sufficiency} is coverage, not accuracy. \texttt{assessment\_state=conclusive/inconclusive} is separate from \texttt{risk\_level}.
+
+\section{Methodology}
+\subsection{URL normalization and validation}
+Input must be JSON object/form with non-empty string \texttt{url}; dangerous \texttt{javascript}, \texttt{data}, \texttt{mailto}, \texttt{file}, \texttt{vbscript}, \texttt{about}, \texttt{ftp}, and unsupported schemes are rejected; HTTP/HTTPS only; scheme-less input defaults to HTTPS; malformed URLs are rejected by parser checks, malformed/out-of-range ports are rejected, empty hostnames are rejected, and deeper unsafe/invalid targets are rejected or recorded as non-safe evidence; root \texttt{/} canonicalized to empty path; root \texttt{https://example.com} and \texttt{https://example.com/} equivalent; non-root distinct; Unicode/IDN handling delegated to parser + separate local brand checks. No page retrieval for primary/lite URL analysis.
+
+\subsection{Deeper evidence collection}
+Deeper analysis validates URL first; optional logo; uses \texttt{detection.destination\_safety} for HTTP/HTTPS, no userinfo in target, allowed ports, DNS answers only public, no loopback/private/link-local/reserved/multicast/unspecified, no DNS rebinding, validated address pinning; rejects unsafe redirects; HTTPS-only HTML port 443; no page scripts/forms; static HTML decode; bounds; ten-second HTML deadline; no raw page output. DNS uses A/AAAA/MX/NS/TXT, bounded answers, shared deadline, TXT redaction. WHOIS uses subprocess, bounded output/time, allowlisted fields. TLS uses verified trust store, hostname checking, SAN/date summary, no bypass. Source failures are sanitized. Deeper concurrency is bounded per process. No raw personal/page/form data is added by fusion.
+
+\subsection{Fusion-failure behavior}
+If \texttt{fuse\_evidence} raises, deeper route returns explicit \texttt{inconclusive}, \texttt{risk\_level=inconclusive}, \texttt{risk\_score=0} but no safe verdict, \texttt{assessment\_state=inconclusive}, \texttt{evidence\_sufficiency=limited}, \texttt{verdict\_reason}, no raw exception. It does not claim safe. \texttt{/api/analyze} remains feature/prediction output; lite model failure does not remove available non-model signals; unavailable ML is not a safe prediction.
+
+\subsection{Browser extension}
+Manifest V3 service worker, popup, options, interstitial; \texttt{storage}, \texttt{tabs}, \texttt{notifications}; local host permissions only; no content scripts/broad permissions; per-tab session results; debounce/dedupe/stale-result protection; timeouts; invalid JSON/response/backend errors unknown; no failed check safe; warnings after \texttt{chrome.tabs.onUpdated}; no true pre-navigation blocking; informed proceed and return; no real malicious test. Controlled local mock requires explicit opt-in and harmless pages.
+
+\section{AI/ML Detection Framework}
+\subsection{Ten deterministic URL features}
+The fixed order is \texttt{url\_length}, \texttt{hostname\_length}, \texttt{path\_length}, \texttt{dot\_count}, \texttt{hyphen\_count}, \texttt{at\_symbol\_count}, \texttt{digit\_count}, \texttt{uses\_https}, \texttt{uses\_ip\_address}, \texttt{suspicious\_keyword\_count}. Suspicious keywords are \texttt{login}, \texttt{verify}, \texttt{account}, \texttt{secure}, \texttt{update}, \texttt{password}, \texttt{signin}, \texttt{banking}; substring matching is not semantic proof. \texttt{uses\_https} is not TLS verification. Raw IP is a feature, not automatic maliciousness. No extra 53 dataset columns are inference inputs.
+
+\subsection{Model}
+\texttt{models.predict\_model} lazily loads \texttt{models/phishing\_url\_model.joblib}; verifies pinned SHA-256 \texttt{\seqsplit{F498A0D2144F27A31F5F7CD8D91BD912B60ABE1A2950169C80C0975A25434371}} before \texttt{joblib.load}; validates Pipeline \texttt{scaler}+\texttt{classifier}, unique feature schema/order, metadata, finite values, and label mapping \texttt{0=legitimate}, \texttt{1=phishing}; output \texttt{status=available}, \texttt{label}, \texttt{is\_phishing}, disclaimer; missing/invalid model or inference failure \texttt{unavailable}. Original backup \texttt{\seqsplit{80B646B4AE1B90EE2A80D0214D2A175A05B0E75562FF1FD85D26AE32CD4FEE3E}}. No \texttt{confidence} output; raw probability is not displayed; no calibration change. Pipeline is \texttt{StandardScaler} + \texttt{\seqsplit{LogisticRegression(class\_weight=balanced,max\_iter=1000,random\_state=42,C=1.0,solver=lbfgs)}}, fixed 0.5. Training code/provenance are documented but not run; user \texttt{models.train\_model} not part of final commands. No hyperparameter/calibration changes.
+
+\subsection{Local brand and visual evidence}
+Text brand analysis checks five local brands, incomplete Unicode mapping, exact/one-edit/subdomain patterns, not ownership. Visual logo path accepts bounded static PNG/JPEG, validates actual format/metadata, no animated image, no external fetch, normalizes/orients/resizes, uses 64-bit pHash + dHash Hamming distance, asset SHA-256, local calibration; own-brand MimicTrace AI three generated variants; \texttt{mimictrace.ai} canonical metadata requires confirmation; no third-party; \texttt{visual\_brand\_match} only observed calibrated \texttt{match}; visual resemblance not impersonation/authorization. No image-from-URL screenshot.
+
+\subsection{Relationship graph}
+Bounded nodes/edges from observed DNS/HTML/brand/visual; \texttt{resolves\_to}, \texttt{form\_submits\_to}, \texttt{loads\_script\_from}, \texttt{embeds\_host}, \texttt{links\_to}, \texttt{redirected\_to}, \texttt{resembles\_brand\_domain}, \texttt{visually\_resembles\_brand}; no ownership/affiliation claim; no raw huge output.
+
+\subsection{Heuristic fusion}
+Signals are positive/negative, deduplicated, fixed-weight, group-capped, clamped:
+\begin{equation}
+R=\mathrm{clamp}\!\left(\sum_i w_i^+ - \sum_j w_j^-,0,100\right),\qquad 0\leq R\leq100.
+\end{equation}
+Actual caps are not redefined here. $R$ is not probability. Risk bands \texttt{low} 0--24, \texttt{moderate} 25--49, \texttt{high} 50--74, \texttt{critical} 75--100, \texttt{inconclusive}; verdicts \texttt{likely\_safe}, \texttt{low\_concern}, \texttt{suspicious}, \texttt{high\_risk}, \texttt{inconclusive}; threshold rules remain unchanged; \texttt{likely\_safe} requires observed HTML and sufficient evidence and no positives; unavailable/failed never safe; \texttt{risk\_score=0} can coexist \texttt{inconclusive}; source \texttt{observed} not proof. Recommended actions/limitations generated; no claim certified safe. Quiet safe/warning suspicious/unknown UI.
+
+\section{Implementation}
+Backend Python Flask; no dummy production replacements. \texttt{app/templates/index.html}, \texttt{app/static/js/script.js}, CSS, vendored Tailwind/Three.js/fonts; text nodes no \texttt{innerHTML}, responsive dark UI, loading, errors, evidence, raw JSON; no persistent live metrics; decorative static 3D not evidence; no real malicious. \texttt{app/routes.py} request validation, JSON/form, logo, \texttt{EvidenceRecord}, safe wrappers, model errors, \texttt{risk\_assessment}; \texttt{app/\_\_init\_\_.py} \texttt{GET /health}, request size, security headers, optional rate limit. \texttt{wsgi.py}, \texttt{run.py}, \texttt{Dockerfile}, \texttt{gunicorn.conf.py}, \texttt{Procfile}, production requirements. Extension JS ES modules no Node dependency. Local app \texttt{127.0.0.1:5000}, HTTPS production only future proxy, no public production. No source license claimed.
+
+\section{Experimental Setup}
+\subsection{Regression verification}
+Before edits, actual Windows PowerShell commands were:
+\begin{quote}\small
+\texttt{.\textbackslash.venv\textbackslash Scripts\textbackslash python.exe -m pytest -q --cache-clear}\\
+\texttt{node --test extension/tests/*.test.mjs}
+\end{quote}
+Baseline observed 434 passed, 2 skipped, 169 subtests Python + 69 passed, 0 failed, 0 skipped extension. Two skips are existing Windows symlink-privilege tests. No test removal/hiding. After final narrow changes, current results are recorded in \texttt{docs/FINAL\_AUDIT.md}; no claim until rerun. Added tests cover malformed/out-of-range ports, \texttt{verdict\_reason}, no fabricated telemetry. \texttt{node --check}, controlled extension tests, model hash checks, live smoke, no network test claims. No full real-Edge production run in this paper pass; earlier recorded selected manual Edge QA is separate and not general proof. No external security audit/production load test.
+
+\subsection{Existing UCI baseline, not Experiment A}
+Existing \texttt{\seqsplit{docs/stage\_2\_6\_model\_robustness\_evaluation.md}} records UCI PhiUSIIL dataset 967~\cite{uci_phiusiil}, CC~BY~4.0, archive hash \texttt{\seqsplit{0A639FD03AEA6308C5B1C10C92AA23C2CE1505447A9137271865CD0BADC9A59A}}, 235,795 raw, 425 duplicate URLs removed, 235,370 retained, 134,850 legitimate/100,520 phishing, 220,086 domains. Source labels inverted to model labels. \texttt{\seqsplit{StratifiedGroupKFold(n\_splits=5,shuffle=true,random\_state=42)}}, \texttt{Domain.strip().lower}, no URL/domain overlap, fixed 0.5, same folds, scaler fit training only. No per-record timestamps; no trusted forward-time cutoff; no independent cohort. \texttt{models.model\_utils.classification\_metrics}, precision/recall/F1 phishing, confusion \texttt{[[TN,FP],[FN,TP]]}. Existing \texttt{models.evaluate\_model.py} can evaluate current artifact on matching local fold; not Experiment A. \texttt{models.evaluate\_external.py} is synthetic-tested only in current project and not run on external data. No new CV run for this paper.
+
+\subsection{Experiment A — PENDING}\label{sec:experimenta}
+\texttt{\seqsplit{docs/stage\_2\_10\_experiment\_a\_protocol.md}} proposes eight features; current source has no candidate implementation/results. Existing protocol uses B0 vs B1, identical folds, paired $\Delta F_1=F_1^{candidate}(0.5)-F_1^{baseline}(0.5)$, grouped bootstrap, ablations, invariance. Not ready. No $\delta_{F1}$, FP budget, fold-consistency, full parser, persisted folds/overlap, supervisor/preregistration, execution authorization, independent data. No number is invented. No production effect. See \texttt{docs/EXPERIMENT\_A\_STATUS.md}; pending is not negative evidence or positive evidence. Future reproducible procedure is documented there. Existing baseline metrics must not be relabeled Experiment~A.
+
+\section{Results and Discussion}
+\subsection{Current verification}
+Current code passes relevant unit/integration tests and regression commands; final counts are separate from research metrics. The verified bug fixes improve input consistency and API completeness, not detection accuracy. No new accuracy claim. Existing docs include controlled screenshots but this paper does not rely on image pixels as external validation.
+
+\subsection{Existing corrected baseline results}
+Table~\ref{tab:baseline} reproduces existing repository documentation; not a new run and not Experiment~A. Original semantics historical comparison is not current production and not independent. Values are mean$\pm$std across five folds.
+
+\begin{table}[t]
+\centering\small
+\caption{Existing corrected UCI PhiUSIIL five-fold baseline; not independent validation}
+\label{tab:baseline}
+\begin{tabular}{|l|c|c|}\hline
+Metric & Corrected & Original semantics\\\hline
+Accuracy & .952386$\pm$.000470 & .992369$\pm$.000600\\
+Precision & .974312$\pm$.001706 & .998032$\pm$.000266\\
+Recall & .912575$\pm$.001746 & .984073$\pm$.001154\\
+F1 & .942431$\pm$.000583 & .991003$\pm$.000711\\\hline
+\end{tabular}\end{table}
+
+Pooled corrected confusion \texttt{[[132431,2419],[8788,91732]]}, FP=2419/134850 legitimate, FN=8788; pooled F1 .942431. Existing error analysis records 86.28\% corrected FN exact root slash and warns collection artifact, not universal rule. No false-positive budget is inferred. Original-semantics slash artifact is why corrected model is retained, not claim real-world superiority. No calibration performance is claimed for current output; existing historical diagnostic calibration in source docs is not current \texttt{confidence}.
+
+\subsection{What results do not establish}
+No independent external/temporal/live validation; no production accuracy; no phishing guarantee; no false-positive rate under deployment; no causal feature attribution; no Experiment A gain; no external dataset runner output; no IEEE acceptance. \texttt{mimictrace.ai} no DNS in current environment; \texttt{NXDOMAIN}, no public production.
+
+\section{Limitations}
+\begin{itemize}
+\item Research prototype, not production; no independent/temporal/external validation; no real-world metrics or prevalence calibration; no user study/security audit.
+\item Ten-feature URL model can be fooled; no full semantics/brand ownership/intent; fixed suspicious words incomplete; dataset artifacts; no timestamps; no trusted cutoff; no raw predict probability calibration.
+\item Heuristic weights not learned real-world risk; \texttt{likely\_safe} not certainty; source \texttt{observed} not truth; no unavailable-as-safe; no failed-check hiding; no confidence guarantee.
+\item External evidence network-dependent; WHOIS/registry/privacy; DNS time; TLS; target availability; bounds not completeness; no dynamic JS/styles/forms/screenshots; static HTML partial; no raw content return.
+\item SSRF defenses not sandbox substitute; destination rules version-dependent; no guarantee target content safe; no remote production; no production TLS/auth/hosting/DNS; no shared durable evidence.
+\item Small brand catalog; incomplete Unicode; own-brand visual only; no third-party; no screenshot matcher; pHash/dHash resemblance not proof; no image-URL fetch.
+\item No persistent history; no global metrics; no production logs/backup; no runtime persistence of brand registration; no user auth.
+\item Extension no pre-navigation blocking; initial request possible; OS notifications; session scope; no full browser guarantee; no production remote backend; no page content inspection.
+\item Experiment A PENDING and production changes not authorized; \texttt{models.evaluate\_external} not external evidence; no independent data; no source-rights approval.
+\item Existing historical docs inconsistent; current artifacts/source control; no source licence finalized; no IEEE venue/official template confirmed; no contact email supplied. \texttt{mimictrace.ai} own-brand metadata not live domain proof.
+\end{itemize}
+
+\section{Future Scope}\label{sec:future}
+Proposed, not implemented: complete Experiment~A after signed addendum + folds + parser + no-leakage + separate gates; independent rights-cleared timestamped external/temporal cohort; separate calibration protocol; richer Unicode/brand/visual reference sets; broader browser tests; persistent provenance; production auth/rate limiting/logging/monitoring; production TLS/DNS/hosting; production-style container verification; source licensing; venue-specific IEEE formatting. No detection accuracy/performance claim accompanies these proposals. No model retraining is implied.
+
+\section{Conclusion}
+MimicTrace AI is an implemented local research/demonstration system with validated URL handling, optional hash-verified local ML, bounded multi-source evidence, safe static rendering, explicit uncertainty, heuristic explainable fusion, browser-extension integration, regression tests, preserved artifacts, and honest documentation. The final narrow fixes do not alter established detection scoring/fusion/calibration. Current regression success is not real-world detection proof. Experiment~A remains PENDING; no candidate improvement or independent validation is claimed. Public production deployment is not ready; \texttt{mimictrace.ai} currently does not resolve locally. The draft is not IEEE accepted/published and not submission-ready without author/venue verification. Research prototype, not guarantee; no real malicious testing.
+
+\section{References}
+\begin{thebibliography}{99}
+\bibitem{garera2007} S. Garera, N. Provos, M. Chew, and A. D. Rubin, ``A framework for detection and measurement of phishing attacks,'' in \emph{Proc. 2007 ACM Workshop on Recurring Malcode (WORM)}, 2007, pp.~1--8, doi:~10.1145/1314389.1314391.
+\bibitem{cantina2007} Y. Zhang, J.~I. Hong, and L.~F. Cranor, ``CANTINA: A content-based approach to detecting phishing web sites,'' in \emph{Proc. 16th Int. Conf. World Wide Web (WWW)}, 2007, pp.~639--648, doi:~10.1145/1242572.1242659.
+\bibitem{khonji2013} M. Khonji, Y. Iraqi, and A. Jones, ``Phishing detection: A literature survey,'' \emph{IEEE Commun. Surveys Tuts.}, vol.~15, pp.~2091--2121, 2013, doi:~10.1109/SURV.2013.032213.00009.
+\bibitem{phishzoo2011} S. Afroz and R. Greenstadt, ``PhishZoo: Detecting phishing websites by looking at them,'' in \emph{Proc. IEEE 5th Int. Conf. Semantic Computing}, 2011, pp.~368--375, doi:~10.1109/ICSC.2011.52.
+\bibitem{uci_phiusiil} A. Prasad and S. Chandra, ``PhiUSIIL Phishing URL (Website) [Dataset],'' UCI Machine Learning Repository, dataset~967, 2024, doi:~10.1016/j.cose.2023.103545. [Online]. Available: \url{https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset}.
+\bibitem{scikitlearn} F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine Learning in Python,'' \emph{J. Mach. Learn. Res.}, vol.~12, pp.~2825--2830, 2011.
+\bibitem{numpy} C.~R. Harris \emph{et al.}, ``Array programming with NumPy,'' \emph{Nature}, vol.~585, pp.~357--362, 2020, doi:~10.1038/s41586-020-2649-2.
+\bibitem{pandas} W. McKinney, ``Data Structures for Statistical Computing in Python,'' in \emph{Proc. 9th Python in Science Conf.}, 2010, pp.~56--61.
+\bibitem{flask} Pallets, ``Flask Documentation.'' [Online]. Available: \url{https://flask.palletsprojects.com/}.
+\bibitem{werkzeug} Pallets, ``Werkzeug Documentation.'' [Online]. Available: \url{https://werkzeug.palletsprojects.com/}.
+\bibitem{chrome_mv3} Google, ``Manifest V3,'' Chrome for Developers. [Online]. Available: \url{https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3}.
+\bibitem{rfc3986} T. Berners-Lee, R. Fielding, and L. Masinter, ``Uniform Resource Identifier (URI): Generic Syntax,'' RFC~3986, 2005, doi:~10.17487/RFC3986.
+\bibitem{rfc3492} A. Costello, ``Punycode: A Bootstring encoding of Unicode for IDNA,'' RFC~3492, 2003, doi:~10.17487/RFC3492.
+\bibitem{rfc5890} J. Klensin, ``Internationalized Domain Names for Applications (IDNA): Definitions and Document Framework,'' RFC~5890, 2010, doi:~10.17487/RFC5890.
+\bibitem{dnspython} dnspython, ``dnspython: A DNS Toolkit for Python.'' [Online]. Available: \url{https://www.dnspython.org/}.
+\bibitem{pythonwhois} ``python-whois,'' PyPI. [Online]. Available: \url{https://pypi.org/project/python-whois/}.
+\bibitem{tldextract} J. Kurkowski, ``tldextract.'' [Online]. Available: \url{https://github.com/john-kurkowski/tldextract}.
+\bibitem{certifi} ``certifi: Python SSL Certificates,'' PyPI. [Online]. Available: \url{https://pypi.org/project/certifi/}.
+\bibitem{pillow} Pillow Developers, ``Pillow Documentation.'' [Online]. Available: \url{https://pillow.readthedocs.io/}.
+\bibitem{joblib} ``joblib: Computing with Python Functions.'' [Online]. Available: \url{https://joblib.readthedocs.io/}.
+\end{thebibliography}
+\end{document}

@@ -4,9 +4,14 @@ import ssl
 import unittest
 from unittest.mock import Mock, patch
 
+import certifi
+
 from detection.destination_safety import validate_destination
 from detection.evidence import EvidenceRecord
-from intelligence.certificate_analysis import analyze_tls_certificate
+from intelligence.certificate_analysis import (
+    _create_verified_ssl_context,
+    analyze_tls_certificate,
+)
 
 
 class FakeRawSocket:
@@ -269,6 +274,85 @@ class TestCertificateAnalysis(unittest.TestCase):
 
         self.assertLessEqual(len(record.observation["subject_alt_names"]["dns"]), 20)
         record.to_json()
+
+
+class TestVerifiedTLSContext(unittest.TestCase):
+    def test_context_uses_certifi_bundle_with_verification_enabled(self):
+        ca_path = certifi.where()
+        with patch(
+            "intelligence.certificate_analysis.ssl.create_default_context",
+            wraps=ssl.create_default_context,
+        ) as create_context:
+            context = _create_verified_ssl_context()
+
+        create_context.assert_called_once_with(cafile=ca_path)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertGreater(len(context.get_ca_certs()), 0)
+
+    def test_valid_certificate_is_observed_with_certifi_bundle(self):
+        destination = validate_destination(
+            "https://example.test/",
+            resolver=lambda *_args: ["8.8.8.8"],
+        )
+        raw_socket = FakeRawSocket()
+        context = FakeTLSContext({
+            "subjectAltName": (("DNS", "example.test"),),
+            "notBefore": "Nov 16 00:00:00 2026 GMT",
+            "notAfter": "Nov 16 00:00:00 2027 GMT",
+        })
+        with patch(
+            "intelligence.certificate_analysis.certifi.where",
+            return_value="certifi-bundle.pem",
+        ), patch(
+            "intelligence.certificate_analysis.validate_destination",
+            return_value=destination,
+        ), patch(
+            "intelligence.certificate_analysis.socket.socket",
+            return_value=raw_socket,
+        ), patch(
+            "intelligence.certificate_analysis.ssl.create_default_context",
+            return_value=context,
+        ) as create_context:
+            record = analyze_tls_certificate("https://example.test/")
+
+        create_context.assert_called_once_with(cafile="certifi-bundle.pem")
+        self.assertEqual(record.status, "observed")
+        self.assertEqual(record.observation["availability"], "verified")
+        self.assertEqual(context.server_hostname, "example.test")
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_invalid_certificate_is_rejected_without_fallback(self):
+        destination = validate_destination(
+            "https://example.test/",
+            resolver=lambda *_args: ["8.8.8.8"],
+        )
+        raw_socket = FakeRawSocket()
+        context = FakeTLSContext(
+            error=ssl.SSLCertVerificationError("untrusted certificate")
+        )
+        with patch(
+            "intelligence.certificate_analysis.certifi.where",
+            return_value="certifi-bundle.pem",
+        ), patch(
+            "intelligence.certificate_analysis.validate_destination",
+            return_value=destination,
+        ), patch(
+            "intelligence.certificate_analysis.socket.socket",
+            return_value=raw_socket,
+        ), patch(
+            "intelligence.certificate_analysis.ssl.create_default_context",
+            return_value=context,
+        ) as create_context:
+            record = analyze_tls_certificate("https://example.test/")
+
+        create_context.assert_called_once_with(cafile="certifi-bundle.pem")
+        self.assertEqual(record.status, "error")
+        self.assertEqual(record.observation["availability"], "verification_failed")
+        self.assertNotIn("untrusted certificate", str(record.to_dict()))
+        self.assertTrue(any("bypass" in reason for reason in record.uncertainty))
+        self.assertTrue(raw_socket.closed)
 
 
 if __name__ == "__main__":

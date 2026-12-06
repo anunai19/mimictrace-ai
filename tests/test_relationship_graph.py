@@ -338,6 +338,17 @@ class TestVisualRelationships(unittest.TestCase):
         self.assertTrue(edge["source"].startswith("host:"))
         self.assertEqual(edge["target"], "brand-domain:example.com")
 
+    def test_visual_explicit_no_match_adds_no_edge(self):
+        evidence = _evidence_with_visual(
+            brand="ExampleBrand",
+            canonical_domain="example.com",
+            match_result={"status": "no_match", "verdict": "no_match"},
+            calibration_state="calibrated",
+        )
+        record = analyze_relationship_graph(evidence)
+        edges = record.observation["edges"]
+        self.assertFalse(any(e["type"] == "visually_resembles_brand" for e in edges))
+
     def test_visual_edge_uncertainty_text_exact(self):
         evidence = _evidence_with_visual(
             brand="ExampleBrand",

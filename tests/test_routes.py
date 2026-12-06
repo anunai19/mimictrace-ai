@@ -8,6 +8,7 @@ from detection.evidence import EvidenceRecord
 from app.routes import _analyze_html_url, _read_logo_upload
 from detection.html_fetcher import HTMLFetchResult
 from detection.visual_analyzer import LogoImageLimitError, MAX_LOGO_IMAGE_BYTES
+from detection.visual_catalog import CatalogInstance, CatalogState
 from models.predict_model import ModelPredictionError, ModelUnavailableError
 from werkzeug.datastructures import FileStorage, MultiDict
 
@@ -20,6 +21,17 @@ def _png_bytes(size=(16, 12)):
     image.save(output, format="PNG")
     image.close()
     return output.getvalue()
+
+
+def _empty_visual_catalog():
+    return CatalogInstance(
+        state=CatalogState.UNAVAILABLE,
+        failure_reason="empty_catalog",
+        mode="hash_only",
+        version="1.0.0-uncalibrated",
+        calibration_status="uncalibrated",
+        brands={},
+    )
 
 
 class TestAnalyzeRoute(unittest.TestCase):
@@ -377,6 +389,9 @@ class TestAnalyzeRoute(unittest.TestCase):
             return_value=EvidenceRecord(
                 "relationship.graph", {}, "unavailable", ["Mocked graph."]
             ),
+        ), patch(
+            "detection.visual_analyzer.get_catalog",
+            return_value=_empty_visual_catalog(),
         ):
             response = self.client.post(
                 "/api/analyze/deeper",
@@ -666,6 +681,371 @@ class TestAnalyzeRoute(unittest.TestCase):
         brand_analysis.assert_not_called()
         relationship_analysis.assert_not_called()
         html_fetch.assert_not_called()
+
+
+    def test_deeper_analysis_normalizes_schemeless_url(self):
+        """Deeper analysis accepts a bare domain without scheme and normalizes it to https://."""
+        dns_records = {
+            t: EvidenceRecord(f"dns.{t.lower()}", {"record_type": t}, "unavailable", ["mock"])
+            for t in ("A", "AAAA", "MX", "NS", "TXT")
+        }
+        with patch("app.routes.lookup_dns", return_value=dns_records), \
+             patch("app.routes.fetch_html", return_value=HTMLFetchResult("unavailable", "https_required")), \
+             patch("app.routes.lookup_domain_registration", return_value=EvidenceRecord("domain.whois", {"availability": "mock"}, "unavailable", [])), \
+             patch("app.routes.analyze_tls_certificate", return_value=EvidenceRecord("tls.certificate", {"availability": "mock"}, "unavailable", [])), \
+             patch("app.routes.analyze_brand_impersonation", return_value=EvidenceRecord("brand.impersonation", {"matches": []}, "observed", [])), \
+             patch("app.routes.analyze_relationship_graph", return_value=EvidenceRecord("relationship.graph", {"nodes": [], "edges": []}, "observed", [])):
+            response = self.client.post(
+                "/api/analyze/deeper",
+                json={"url": "example.com"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertTrue(body["success"])
+        self.assertIn("risk_assessment", body)
+        self.assertIn("verdict_reason", body["risk_assessment"])
+
+
+class TestAnalyzeLiteRoute(unittest.TestCase):
+
+    # Brand impersonation analysis is local and deterministic, so it is
+    # deliberately not mocked here. It is required to make automatic browser
+    # protection reachable through the lite endpoint.
+    _NETWORK_TARGETS = (
+        "app.routes.fetch_html",
+        "app.routes.analyze_html_document",
+        "app.routes.lookup_dns",
+        "app.routes.lookup_domain_registration",
+        "app.routes.analyze_tls_certificate",
+        "app.routes.analyze_logo_crop",
+        "app.routes.analyze_relationship_graph",
+    )
+
+    _RISK_ASSESSMENT_KEYS = {
+        "risk_score",
+        "risk_level",
+        "verdict",
+        "verdict_reason",
+        "evidence_sufficiency",
+        "assessment_state",
+        "contributing_indicators",
+        "negative_indicators",
+        "evidence_summary",
+        "recommended_actions",
+        "limitations",
+    }
+
+    def setUp(self):
+        self.client = create_app().test_client()
+        self.network_mocks = {}
+        for target in self._NETWORK_TARGETS:
+            patcher = patch(target)
+            self.network_mocks[target] = patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def assert_no_network_modules_called(self):
+        for target, mock in self.network_mocks.items():
+            with self.subTest(target=target):
+                mock.assert_not_called()
+
+    def assert_bad_request(self, response):
+        self.assertEqual(response.status_code, 400)
+        body = response.get_json()
+        self.assertFalse(body["success"])
+        self.assertTrue(body["error"])
+
+    def test_lite_returns_analysis_and_complete_risk_assessment(self):
+        prediction = {
+            "status": "available",
+            "label": "phishing",
+            "is_phishing": True,
+            "disclaimer": "Estimate only."
+        }
+
+        with patch("app.routes.predict_url_features", return_value=prediction):
+            response = self.client.post(
+                "/api/analyze/lite",
+                json={"url": "https://example.com/login"}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(
+            set(body),
+            {"success", "message", "analysis", "risk_assessment"}
+        )
+        self.assertTrue(body["success"])
+        self.assertEqual(
+            body["message"],
+            "Lightweight assessment completed."
+        )
+        self.assertEqual(
+            set(body["analysis"]),
+            {"normalized_url", "hostname", "features", "prediction"}
+        )
+        self.assertEqual(
+            body["analysis"]["normalized_url"],
+            "https://example.com/login"
+        )
+        self.assertEqual(body["analysis"]["hostname"], "example.com")
+        self.assertEqual(
+            body["analysis"]["features"]["uses_https"],
+            1
+        )
+        self.assertEqual(
+            body["analysis"]["features"]["suspicious_keyword_count"],
+            1
+        )
+        self.assertEqual(body["analysis"]["prediction"], prediction)
+
+        risk_assessment = body["risk_assessment"]
+        self.assertEqual(
+            set(risk_assessment),
+            self._RISK_ASSESSMENT_KEYS
+        )
+        self.assertIsInstance(risk_assessment["risk_score"], int)
+        self.assertGreaterEqual(risk_assessment["risk_score"], 0)
+        self.assertLessEqual(risk_assessment["risk_score"], 100)
+        self.assertNotIn("confidence", risk_assessment)
+        expected_state = (
+            "inconclusive"
+            if risk_assessment["verdict"] == "inconclusive"
+            else "conclusive"
+        )
+        self.assertEqual(
+            risk_assessment["assessment_state"],
+            expected_state
+        )
+        self.assert_no_network_modules_called()
+
+    def test_lite_fuses_url_features_prediction_and_brand(self):
+        prediction = {
+            "status": "available",
+            "label": "legitimate",
+            "is_phishing": False,
+            "disclaimer": "Estimate only."
+        }
+        assessment_sentinel = {"sentinel": True}
+
+        with patch(
+            "app.routes.predict_url_features",
+            return_value=prediction,
+        ), patch(
+            "app.routes.fuse_evidence",
+            return_value=assessment_sentinel,
+        ) as fuse_mock:
+            response = self.client.post(
+                "/api/analyze/lite",
+                json={"url": "https://example.com/login"}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["risk_assessment"], assessment_sentinel)
+        self.assertEqual(fuse_mock.call_count, 1)
+
+        fusion_input = fuse_mock.call_args[0][0]
+        self.assertEqual(set(fusion_input), {"analysis", "brand"})
+        self.assertEqual(
+            set(fusion_input["analysis"]),
+            {"features", "prediction"}
+        )
+        self.assertEqual(
+            fusion_input["analysis"]["features"],
+            body["analysis"]["features"]
+        )
+        self.assertEqual(
+            fusion_input["analysis"]["prediction"],
+            prediction
+        )
+        self.assertIsInstance(fusion_input["brand"], dict)
+        self.assertEqual(
+            fusion_input["brand"]["source"],
+            "brand.impersonation"
+        )
+        self.assert_no_network_modules_called()
+
+    def test_lite_unicode_confusable_brand_can_trigger_warning_verdict(self):
+        response = self.client.post(
+            "/api/analyze/lite",
+            json={"url": "https://gοogle.com/"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        assessment = body["risk_assessment"]
+        signal_ids = {
+            item["signal_id"]
+            for item in assessment["contributing_indicators"]
+        }
+
+        self.assertIn(assessment["verdict"], {"suspicious", "high_risk"})
+        self.assertEqual(assessment["assessment_state"], "conclusive")
+        self.assertIn("brand_unicode_confusable", signal_ids)
+        self.assertIn("brand_mixed_scripts", signal_ids)
+        self.assert_no_network_modules_called()
+
+    def test_lite_benign_url_stays_inconclusive_without_brand_evidence(self):
+        response = self.client.post(
+            "/api/analyze/lite",
+            json={"url": "https://example.com/"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        assessment = response.get_json()["risk_assessment"]
+        self.assertEqual(assessment["verdict"], "inconclusive")
+        self.assertEqual(assessment["assessment_state"], "inconclusive")
+        self.assertEqual(
+            assessment["evidence_summary"]["source_statuses"]["brand"],
+            "observed"
+        )
+        self.assert_no_network_modules_called()
+
+    def test_lite_model_unavailable_keeps_assessment_inconclusive(self):
+        with patch(
+            "app.routes.predict_url_features",
+            side_effect=ModelUnavailableError("missing artifact"),
+        ):
+            response = self.client.post(
+                "/api/analyze/lite",
+                json={"url": "https://example.com/login"}
+            )
+
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(body["success"])
+        self.assertEqual(
+            body["analysis"]["prediction"],
+            {
+                "status": "unavailable",
+                "error": "The prediction model is unavailable."
+            }
+        )
+        risk_assessment = body["risk_assessment"]
+        self.assertEqual(
+            set(risk_assessment),
+            self._RISK_ASSESSMENT_KEYS
+        )
+        self.assertEqual(risk_assessment["verdict"], "inconclusive")
+        self.assertEqual(risk_assessment["risk_level"], "inconclusive")
+        self.assertEqual(
+            risk_assessment["assessment_state"],
+            "inconclusive"
+        )
+        self.assert_no_network_modules_called()
+
+    def test_lite_prediction_error_marks_prediction_unavailable(self):
+        with patch(
+            "app.routes.predict_url_features",
+            side_effect=ModelPredictionError("prediction failed"),
+        ):
+            response = self.client.post(
+                "/api/analyze/lite",
+                json={"url": "https://example.com/login"}
+            )
+
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(body["success"])
+        self.assertEqual(
+            body["analysis"]["prediction"],
+            {
+                "status": "unavailable",
+                "error": "A model prediction could not be generated."
+            }
+        )
+        self.assertEqual(
+            set(body["risk_assessment"]),
+            self._RISK_ASSESSMENT_KEYS
+        )
+        self.assert_no_network_modules_called()
+
+    def test_lite_invalid_input_does_not_call_prediction_fusion_or_modules(self):
+        with patch("app.routes.predict_url_features") as predict_mock, \
+             patch("app.routes.fuse_evidence") as fuse_mock:
+            responses = [
+                self.client.post(
+                    "/api/analyze/lite",
+                    data="url=https://example.com",
+                    content_type="text/plain"
+                ),
+                self.client.post(
+                    "/api/analyze/lite",
+                    data='{"url":',
+                    content_type="application/json"
+                ),
+                self.client.post(
+                    "/api/analyze/lite",
+                    json=["https://example.com"]
+                ),
+                self.client.post("/api/analyze/lite", json={}),
+            ]
+            for value in (None, 42, ["https://example.com"]):
+                responses.append(
+                    self.client.post(
+                        "/api/analyze/lite",
+                        json={"url": value}
+                    )
+                )
+            for value in ("", "   "):
+                responses.append(
+                    self.client.post(
+                        "/api/analyze/lite",
+                        json={"url": value}
+                    )
+                )
+            for value in (
+                "javascript:alert(1)",
+                "ftp://example.com",
+                "https://",
+            ):
+                responses.append(
+                    self.client.post(
+                        "/api/analyze/lite",
+                        json={"url": value}
+                    )
+                )
+
+            for response in responses:
+                self.assert_bad_request(response)
+
+            predict_mock.assert_not_called()
+            fuse_mock.assert_not_called()
+
+        self.assert_no_network_modules_called()
+
+    def test_lite_normalizes_schemeless_url(self):
+        prediction = {
+            "status": "available",
+            "label": "legitimate",
+            "is_phishing": False,
+            "disclaimer": "Estimate only."
+        }
+        with patch(
+            "app.routes.predict_url_features",
+            return_value=prediction,
+        ) as predict_mock:
+            response = self.client.post(
+                "/api/analyze/lite",
+                json={"url": "example.com/login"}
+            )
+
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            body["analysis"]["normalized_url"],
+            "https://example.com/login"
+        )
+        self.assertEqual(body["analysis"]["hostname"], "example.com")
+        predict_mock.assert_called_once_with(
+            body["analysis"]["features"]
+        )
+        self.assertEqual(
+            set(body["risk_assessment"]),
+            self._RISK_ASSESSMENT_KEYS
+        )
+        self.assert_no_network_modules_called()
 
 
 if __name__ == "__main__":

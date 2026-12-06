@@ -1,4 +1,6 @@
-﻿# MimicTrace AI — Architecture Document
+﻿> This document describes the architecture; `docs/CURRENT_STATUS.md` records the verified implementation status of this working copy.
+
+# MimicTrace AI - Architecture Document
 
 ## A. Project Overview and Purpose
 
@@ -23,6 +25,7 @@ The application is organized into the following logical layers.
 - `app/routes.py` defines the homepage and analysis endpoints:
   - `GET /` serves the application interface.
   - `POST /api/analyze` performs primary URL analysis.
+  - `POST /api/analyze/lite` performs a fast URL-only assessment for browser protection.
   - `POST /api/analyze/deeper` collects additional evidence and produces a fused assessment.
 - `app/templates/` contains the HTML interface.
 - `app/static/` contains frontend JavaScript and CSS.
@@ -80,6 +83,16 @@ At a high level, it:
 4. Returns the primary analysis result.
 
 The primary endpoint is distinct from deeper analysis and does not itself perform the complete evidence-fusion workflow.
+
+### Lite analysis for browser protection
+
+`POST /api/analyze/lite` supports the Manifest V3 browser extension. It collects no target-site network evidence. It combines:
+
+1. URL features from `analyze_url()`.
+2. The optional local model prediction.
+3. Local, deterministic brand-impersonation evidence from `analyze_brand_impersonation()`.
+
+These inputs are passed to the same `fuse_evidence()` engine used by deeper analysis. A strong local signal, such as a Unicode-confusable brand domain, can therefore produce a `suspicious` verdict and make the extension warning/interstitial path reachable. Absent or unavailable evidence never becomes safety evidence; ordinary URLs with only limited evidence remain `inconclusive`.
 
 ### Deeper analysis
 

@@ -30,6 +30,7 @@ from detection.evidence_fusion import (
     _extract_domain_signals,
     _extract_tls_signals,
     _extract_graph_signals,
+    _extract_visual_signals,
     _days_since,
     _risk_level,
     _score_signals,
@@ -152,6 +153,21 @@ def _graph_obs(edge_types=None):
     }
 
 
+def _visual_obs(match_verdict="match", calibration_state="calibrated"):
+    return {
+        "source": "visual.logo_crop",
+        "status": "observed",
+        "observation": {
+            "availability": "available",
+            "calibration_state": calibration_state,
+            "candidate_brand": "ExampleBrand" if match_verdict == "match" else None,
+            "match_result": {"status": match_verdict, "verdict": match_verdict},
+            "evaluations": [],
+        },
+        "uncertainty": ["Visual evidence is structural only."],
+    }
+
+
 def _prediction(is_phishing: bool):
     return {
         "status": "available",
@@ -214,7 +230,7 @@ class TestFuseEvidenceSchema(unittest.TestCase):
     """Every result must have all required keys with correct types."""
 
     REQUIRED_KEYS = {
-        "risk_score", "risk_level", "verdict", "evidence_sufficiency",
+        "risk_score", "risk_level", "verdict", "verdict_reason", "evidence_sufficiency",
         "contributing_indicators", "negative_indicators",
         "evidence_summary", "recommended_actions", "limitations",
     }
@@ -230,6 +246,8 @@ class TestFuseEvidenceSchema(unittest.TestCase):
                       {"low", "moderate", "high", "critical", "inconclusive"})
         self.assertIn(result["verdict"],
                       {"likely_safe", "low_concern", "suspicious", "high_risk", "inconclusive"})
+        self.assertIsInstance(result["verdict_reason"], str)
+        self.assertTrue(len(result["verdict_reason"]) > 0)
         self.assertIn(result["evidence_sufficiency"],
                       {"sufficient", "partial", "limited"})
         self.assertIsInstance(result["contributing_indicators"], list)
@@ -743,6 +761,32 @@ class TestUnitExtractors(unittest.TestCase):
     def test_extract_graph_no_brand_edge(self):
         signals = _extract_graph_signals(_graph_obs(["resolves_to", "links_to"]))
         self.assertEqual(signals, [])
+
+    def test_extract_graph_visual_edge_maps_to_visual_signal(self):
+        signals = _extract_graph_signals(_graph_obs(["visually_resembles_brand"]))
+        self.assertIn("visual_brand_match", signals)
+
+    def test_extract_visual_calibrated_match(self):
+        signals = _extract_visual_signals(_visual_obs("match"))
+        self.assertEqual(signals, ["visual_brand_match"])
+
+    def test_extract_visual_no_match_is_ignored(self):
+        signals = _extract_visual_signals(_visual_obs("no_match"))
+        self.assertEqual(signals, [])
+
+    def test_extract_visual_uncalibrated_is_ignored(self):
+        signals = _extract_visual_signals(
+            _visual_obs("match", calibration_state="uncalibrated")
+        )
+        self.assertEqual(signals, [])
+
+    def test_fusion_scores_calibrated_visual_match_once(self):
+        ev = _full_evidence()
+        ev["visual"] = _visual_obs("match")
+        result = fuse_evidence(ev)
+        ids = [i["signal_id"] for i in result["contributing_indicators"]]
+        self.assertEqual(ids.count("visual_brand_match"), 1)
+        self.assertIn("structural similarity evidence only", " ".join(result["limitations"]))
 
     def test_score_signals_clamped(self):
         # Passing the same high-weight signal 100 times should not exceed 100
@@ -1373,6 +1417,14 @@ class TestHtmlCoverageRequiredForLikelySafe(unittest.TestCase):
         # Despite reassuring indicators from other sources, verdict is still inconclusive
         self.assertEqual(result["verdict"], "inconclusive")
 
+    def test_html_unavailable_with_verified_tls_explains_infrastructure_vs_content(self):
+        """When TLS and domain are verified but HTML is unavailable, verdict_reason accurately distinguishes infrastructure from uninspected content."""
+        result = fuse_evidence(self._make_evidence("unavailable"))
+        self.assertEqual(result["verdict"], "inconclusive")
+        self.assertIn("Infrastructure telemetry", result["verdict_reason"])
+        self.assertIn("HTML", result["verdict_reason"])
+        self.assertNotIn("sources (e.g. DNS, TLS", result["verdict_reason"])
+
 
 class TestFusionExceptionRoute(unittest.TestCase):
     """Integration: when fuse_evidence raises, /api/analyze/deeper returns an explicit inconclusive assessment."""
@@ -1443,6 +1495,8 @@ class TestFusionExceptionRoute(unittest.TestCase):
         self.assertEqual(ra["risk_level"], "inconclusive")
         self.assertEqual(ra["assessment_state"], "inconclusive")
         self.assertEqual(ra["risk_score"], 0)
+        self.assertIn("verdict_reason", ra)
+        self.assertTrue(ra["verdict_reason"])
         self.assertNotIn("fusion boom", str(body), "raw exception details must not leak")
         self.assertNotIn("RuntimeError", str(body), "raw exception details must not leak")
 

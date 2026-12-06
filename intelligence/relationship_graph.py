@@ -378,7 +378,11 @@ def _add_visual_relationships(builder, evidence):
             return
         if observation.get("calibration_state") != "calibrated":
             return
-        if observation.get("match_result") is None:
+        match_result = observation.get("match_result")
+        if not isinstance(match_result, dict):
+            return
+        match_verdict = match_result.get("status", match_result.get("verdict"))
+        if match_verdict != "match":
             return
         evaluations = observation.get("evaluations")
         if not isinstance(evaluations, list) or not evaluations:

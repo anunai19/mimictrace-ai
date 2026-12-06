@@ -491,7 +491,7 @@ if (scanForm) {
         const loadingBox = el("div", "bg-surface-container-low border border-outline-variant/40 p-8 rounded-2xl flex flex-col items-center justify-center text-center gap-4 min-h-[380px]");
         const radar = el("div", "radar-active");
         radar.appendChild(el("span", "radar-spinner"));
-        radar.appendChild(el("span", null, "Extracting URL lexical features and evaluating Random Forest heuristics..."));
+        radar.appendChild(el("span", null, "Extracting URL lexical features and evaluating the local logistic-regression model..."));
         loadingBox.appendChild(radar);
         scanMessage.replaceChildren(loadingBox);
 
@@ -582,12 +582,10 @@ if (scanForm) {
                 { key: "url_length", label: "URL Length", unit: "chars", warn: (v) => v > 100 },
                 { key: "dot_count", label: "Dots in Host", unit: "", warn: (v) => v >= 4 },
                 { key: "hyphen_count", label: "Hyphens in Host", unit: "", warn: (v) => v >= 3 },
-                { key: "subdomain_count", label: "Subdomains", unit: "", warn: (v) => v >= 3 },
                 { key: "suspicious_keyword_count", label: "Keywords", unit: "", warn: (v) => v > 0 },
                 { key: "uses_https", label: "Protocol", format: (v) => v ? "HTTPS (Encrypted)" : "HTTP (Insecure)", warn: (v) => !v },
                 { key: "uses_ip_address", label: "Host Type", format: (v) => v ? "RAW IP (Alert)" : "Named FQDN", warn: (v) => !!v },
-                { key: "at_symbol_count", label: "@ Symbols", unit: "", warn: (v) => v > 0 },
-                { key: "non_standard_port", label: "Port", format: (v) => v ? "Non-Standard" : "Standard (80/443)", warn: (v) => !!v }
+                { key: "at_symbol_count", label: "@ Symbols", unit: "", warn: (v) => v > 0 }
             ];
 
             featureDefinitions.forEach(def => {
@@ -844,7 +842,7 @@ if (scanForm) {
         titleWrap.appendChild(titles);
         deckHeader.appendChild(titleWrap);
 
-        deckHeader.appendChild(el("span", "font-label-mono-sm text-xs text-secondary-container px-2.5 py-1 rounded bg-surface-container font-mono border border-outline-variant/30", "TOPOLOGY // VERIFIED"));
+        deckHeader.appendChild(el("span", "font-label-mono-sm text-xs text-secondary-container px-2.5 py-1 rounded bg-surface-container font-mono border border-outline-variant/30", "RELATIONSHIPS // EVIDENCE ONLY"));
         deck.appendChild(deckHeader);
 
         const canvasBox = el("div", "bg-surface-container-lowest border border-outline-variant/30 rounded-xl min-h-[300px] flex items-center justify-center p-4 relative overflow-hidden");
@@ -952,6 +950,9 @@ if (scanForm) {
         report += `Classification:   ${level} RISK\n`;
         report += `Verdict:          ${verdict}\n`;
         report += `Sufficiency:      ${sufficiency}\n`;
+        if (riskAssessment && riskAssessment.verdict_reason) {
+            report += `Verdict Reason:   ${riskAssessment.verdict_reason}\n`;
+        }
         report += `-------------------------------------------------------\n\n`;
 
         if (riskAssessment && riskAssessment.contributing_indicators.length > 0) {
@@ -1147,20 +1148,36 @@ if (scanForm) {
             metaCol.appendChild(verdictRow);
 
             const headline = el("h2", "font-headline-md text-2xl text-on-surface font-bold");
+            const sourceStatuses = hasValidAssessment && riskAssessment.evidence_summary
+                ? (riskAssessment.evidence_summary.source_statuses || {})
+                : {};
+            const htmlObserved = sourceStatuses && sourceStatuses.html === "observed";
+            const tlsVerified = (riskAssessment && riskAssessment.negative_indicators || []).some(i => i.signal_id === "tls_verified");
+
             if (verdict === "inconclusive") {
-                headline.textContent = "Inconclusive Assessment · Insufficient Telemetry";
+                if (!htmlObserved && tlsVerified) {
+                    headline.textContent = "Inconclusive Assessment · HTML Content Uninspected";
+                } else {
+                    headline.textContent = "Inconclusive Assessment · Insufficient Telemetry";
+                }
             } else if (level === "critical" || level === "high") {
                 headline.textContent = "High-Risk Impersonation Threat or Phishing Pattern";
             } else if (level === "moderate") {
                 headline.textContent = "Moderate Suspicion · Anomalies Identified";
             } else {
-                headline.textContent = "Likely Legitimate Identity · No Critical Impersonation Flags";
+                headline.textContent = "No Critical Indicators · Review Evidence Coverage";
             }
             metaCol.appendChild(headline);
 
             const desc = el("p", "font-body-md text-sm text-on-surface-variant leading-relaxed");
-            if (verdict === "inconclusive") {
-                desc.textContent = "The destination host could not be verified because critical telemetry sources (e.g. DNS, TLS, or HTTP connection) were unreachable or unavailable. Absence of telemetry does not indicate safety.";
+            if (riskAssessment && riskAssessment.verdict_reason) {
+                desc.textContent = riskAssessment.verdict_reason;
+            } else if (verdict === "inconclusive") {
+                if (!htmlObserved && tlsVerified) {
+                    desc.textContent = "Infrastructure telemetry (such as TLS certificate and domain registration) was verified, but website HTML content could not be inspected. Because page elements, forms, and scripts could not be evaluated, this assessment remains inconclusive. Absence of page telemetry does not prove safety.";
+                } else {
+                    desc.textContent = "The destination host could not be verified because critical telemetry sources (e.g. DNS, TLS, or HTTP connection) were unreachable or unavailable. Absence of telemetry does not indicate safety.";
+                }
             } else {
                 desc.textContent = "The target URL underwent comprehensive multi-signal telemetry fusion. Scores reflect heuristic indicator weights and should be evaluated in context with surrounding evidence.";
             }
@@ -1201,9 +1218,6 @@ if (scanForm) {
 
             const m4 = el("div", "flex flex-col");
             m4.appendChild(el("span", "font-label-mono-sm text-[10px] text-outline uppercase", "EVIDENCE SOURCES"));
-            const sourceStatuses = hasValidAssessment && riskAssessment.evidence_summary
-                ? riskAssessment.evidence_summary.source_statuses
-                : {};
             const observedSourceCount = Object.values(sourceStatuses).filter(
                 (status) => status === "observed"
             ).length;

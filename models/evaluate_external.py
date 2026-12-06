@@ -15,6 +15,7 @@ from detection.url_analyzer import analyze_url
 from models.model_utils import (
     DEFAULT_DATASET_PATH,
     DEFAULT_MODEL_PATH,
+    EXPECTED_MODEL_SHA256,
     classification_metrics,
     class_distribution,
     load_dataset_frame,
@@ -22,9 +23,6 @@ from models.model_utils import (
 )
 
 
-EXPECTED_MODEL_SHA256 = (
-    "80B646B4AE1B90EE2A80D0214D2A175A05B0E75562FF1FD85D26AE32CD4FEE3E"
-)
 EXPECTED_FEATURE_NAMES = (
     "url_length",
     "hostname_length",

@@ -1,0 +1,199 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #1b2430;
+  background: #f6f8fb;
+}
+
+body {
+  margin: 0;
+  padding: 12px;
+  background: #f6f8fb;
+}
+
+.panel {
+  width: 340px;
+  box-sizing: border-box;
+}
+
+.panel.wide {
+  width: 460px;
+}
+
+h1 {
+  margin: 0 0 2px;
+  font-size: 18px;
+}
+
+h2 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+}
+
+h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+.stage,
+.muted,
+.note {
+  color: #5a6675;
+}
+
+.note {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid #d8dee7;
+}
+
+label {
+  display: block;
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+input[type="text"],
+input[type="number"] {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 7px 8px;
+  border: 1px solid #b8c2ce;
+  border-radius: 4px;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: #1e5aa8;
+  color: #ffffff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  background: #8396ab;
+  cursor: default;
+}
+
+.status {
+  margin: 10px 0 2px;
+  padding: 7px 9px;
+  border-radius: 4px;
+  background: #e8eef6;
+  font-weight: 600;
+}
+
+.status-info {
+  background: #e8eef6;
+}
+
+.status-ok {
+  background: #e6f4ea;
+}
+
+.status-error {
+  background: #fce8e6;
+}
+
+.result {
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px solid #d8dee7;
+  border-radius: 5px;
+  background: #ffffff;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 4px 8px;
+  margin: 0;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0;
+}
+
+.wrap {
+  overflow-wrap: anywhere;
+}
+
+ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.interstitial {
+  width: min(680px, 100%);
+}
+
+.warning-banner {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-left: 5px solid #c5221f;
+  border-radius: 4px;
+  background: #fce8e6;
+}
+
+.warning-banner p {
+  margin: 4px 0 0;
+}
+
+.decision {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid #d8dee7;
+  border-radius: 5px;
+  background: #ffffff;
+}
+
+.acknowledgement,
+.toggle {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 12px;
+  font-weight: 400;
+}
+
+.acknowledgement input,
+.toggle input {
+  margin-top: 2px;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+button.secondary {
+  background: #5f6368;
+}
+
+pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  overflow-x: auto;
+  border-radius: 4px;
+  background: #f1f3f4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

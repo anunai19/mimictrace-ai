@@ -216,6 +216,86 @@ def analyze():
         }), 500
 
 
+@main.route("/api/analyze/lite", methods=["POST"])
+def analyze_lite():
+    if not request.is_json:
+        return jsonify({
+            "success": False,
+            "error": "Request body must be valid JSON."
+        }), 400
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Request body must be a JSON object."
+        }), 400
+
+    if "url" not in data:
+        return jsonify({
+            "success": False,
+            "error": "A URL is required."
+        }), 400
+
+    url = data["url"]
+    if not isinstance(url, str):
+        return jsonify({
+            "success": False,
+            "error": "The URL must be a string."
+        }), 400
+
+    if not url.strip():
+        return jsonify({
+            "success": False,
+            "error": "Please enter a URL."
+        }), 400
+
+    try:
+        # Lite mode uses URL features, the optional local model, local brand
+        # impersonation evidence, and the existing fusion logic. No target-site
+        # network evidence is collected here.
+        result = analyze_url(url)
+        try:
+            result["prediction"] = predict_url_features(result["features"])
+        except ModelUnavailableError:
+            result["prediction"] = {
+                "status": "unavailable",
+                "error": "The prediction model is unavailable."
+            }
+        except ModelPredictionError:
+            result["prediction"] = {
+                "status": "unavailable",
+                "error": "A model prediction could not be generated."
+            }
+
+        brand_evidence = _safe_evidence_call(
+            lambda: analyze_brand_impersonation(url),
+            "brand.impersonation",
+        )
+        fusion_input = {
+            "analysis": {
+                "features": result.get("features"),
+                "prediction": result.get("prediction"),
+            },
+            "brand": brand_evidence,
+        }
+        risk_assessment = fuse_evidence(fusion_input)
+
+        return jsonify({
+            "success": True,
+            "message": "Lightweight assessment completed.",
+            "analysis": result,
+            "risk_assessment": risk_assessment
+        })
+    except ValueError as error:
+        return jsonify({"success": False, "error": str(error)}), 400
+    except Exception:
+        return jsonify({
+            "success": False,
+            "error": "An unexpected analysis error occurred."
+        }), 500
+
+
 @main.route("/api/analyze/deeper", methods=["POST"])
 def analyze_deeper():
     logo_upload = None
@@ -276,7 +356,8 @@ def analyze_deeper():
         }), 400
 
     try:
-        analyze_url(url)
+        url_analysis = analyze_url(url)
+        url = url_analysis["normalized_url"]
     except ValueError as error:
         _close_uploaded_files(multipart_files)
         return jsonify({"success": False, "error": str(error)}), 400
@@ -364,6 +445,7 @@ def analyze_deeper():
                 "risk_score": 0,
                 "risk_level": "inconclusive",
                 "verdict": "inconclusive",
+                "verdict_reason": "Evidence fusion failed; unable to generate a conclusive risk assessment.",
                 "evidence_sufficiency": "limited",
                 "assessment_state": "inconclusive",
                 "contributing_indicators": [],

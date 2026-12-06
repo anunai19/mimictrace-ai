@@ -6,14 +6,12 @@
     <meta content="#0e0d15" name="theme-color"/>
     <title>MimicTrace AI | Website Impersonation & Phishing Defense Platform</title>
 
-    <!-- Google Fonts: Space Grotesk, Inter, Material Symbols Outlined -->
-    <link href="https://fonts.googleapis.com" rel="preconnect"/>
-    <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+    <!-- Fonts are vendored locally so the dashboard has no CDN dependency. -->
+    <link href="{{ url_for('static', filename='vendor/fonts.css') }}" rel="stylesheet"/>
+    <link href="{{ url_for('static', filename='vendor/material-symbols.css') }}" rel="stylesheet"/>
 
-    <!-- Tailwind CSS with Stitch Material Design 3 Configuration -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tailwind CSS with Stitch Material Design 3 Configuration (vendored locally) -->
+    <script src="{{ url_for('static', filename='vendor/tailwindcdn.js') }}"></script>
     <script id="tailwind-config">
         tailwind.config = {
             darkMode: "class",
@@ -93,8 +91,8 @@
         };
     </script>
 
-    <!-- Three.js (r125) for 3D Domain Intelligence Telemetry Visualizer -->
-    <script src="https://ajax.googleapis.com/ajax/libs/threejs/r125/three.min.js"></script>
+    <!-- Three.js (r125) for 3D Domain Intelligence Telemetry Visualizer (vendored locally) -->
+    <script src="{{ url_for('static', filename='vendor/three.r125.min.js') }}"></script>
 
     <!-- Custom Stylings for Stitch Glassmorphism & Dashboard Invariants -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -117,7 +115,7 @@
                 </a>
                 <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container-high text-outline font-label-mono-sm text-[11px] border border-outline-variant/40">
                     <span class="w-1.5 h-1.5 rounded-full bg-secondary-container animate-pulse"></span>
-                    ENGINE v4.2 // ONLINE
+                    RESEARCH PROTOTYPE // LOCAL
                 </span>
             </div>
 
@@ -174,7 +172,7 @@
                     </h1>
 
                     <p class="font-body-lg text-body-lg text-on-surface-variant max-w-xl leading-relaxed">
-                        Detect website impersonation, uncover zero-day phishing threats, and investigate suspicious digital identities with explainable AI-powered evidence fusion.
+                        Analyze website impersonation and phishing indicators with explainable evidence fusion; unavailable checks are never treated as safe.
                     </p>
 
                     <!-- Action Matrix -->
@@ -193,7 +191,7 @@
                     <div class="pt-4 flex items-start gap-3 max-w-lg border-t border-outline-variant/20">
                         <span class="material-symbols-outlined text-secondary-container text-[20px] mt-0.5">verified_user</span>
                         <p class="font-body-sm text-body-sm text-outline leading-snug">
-                            Zero fabricated data. Heuristic indicator weights rather than statistical probabilities. Transparent topological relationship graphs.
+                            Multi-signal evidence fusion. Heuristic indicator weights rather than statistical probabilities. Unavailable checks remain inconclusive.
                         </p>
                     </div>
                 </div>
@@ -205,10 +203,10 @@
                         <div class="flex items-center justify-between pb-3 border-b border-outline-variant/20 z-20">
                             <div class="flex items-center gap-2">
                                 <span class="w-2.5 h-2.5 rounded-full bg-secondary-container shadow-[0_0_8px_#00eefc]"></span>
-                                <span class="font-label-mono-sm text-label-mono-sm text-on-surface tracking-wider uppercase">GRAPH_TOPOLOGY // CLUSTER 908-ALPHA</span>
+                                <span class="font-label-mono-sm text-label-mono-sm text-on-surface tracking-wider uppercase">STATIC VISUALIZATION // NOT LIVE EVIDENCE</span>
                             </div>
                             <div class="flex items-center gap-3">
-                                <span class="font-label-mono-sm text-label-mono-sm text-outline hidden sm:inline">NEURAL-HEURISTIC v4.2</span>
+                                <span class="font-label-mono-sm text-label-mono-sm text-outline hidden sm:inline">HEURISTIC FUSION</span>
                                 <span class="px-2 py-0.5 rounded bg-surface-container-highest font-label-mono-sm text-label-mono-sm text-secondary-container border border-outline-variant/30">INTERACTIVE 3D</span>
                             </div>
                         </div>
@@ -220,9 +218,9 @@
 
                         <!-- HUD Footer Telemetry -->
                         <div class="pt-3 border-t border-outline-variant/20 flex items-center justify-between font-label-mono-sm text-[11px] text-outline z-20">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-primary-container"></span> Protected Identity</span>
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-secondary-container"></span> Legitimate DNS</span>
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-error"></span> Impersonation Vector</span>
+                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-primary-container"></span> Illustrative identity</span>
+                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-secondary-container"></span> Illustrative infrastructure</span>
+                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-error"></span> Illustrative impersonation</span>
                         </div>
                     </div>
                 </div>
@@ -244,7 +242,7 @@
                     </div>
                     <h2 class="font-headline-lg text-3xl md:text-4xl text-on-surface font-bold">Inspect Website Target</h2>
                     <p class="font-body-md text-on-surface-variant max-w-2xl mt-1">
-                        Submit any fully-qualified HTTP or HTTPS URL to launch feature extraction, machine learning triage, and multi-source evidence fusion.
+                        Submit an HTTP or HTTPS website target for deterministic feature extraction, local machine-learning triage, and optional multi-source evidence fusion.
                     </p>
                 </div>
                 <div class="flex items-center gap-3">
@@ -266,7 +264,7 @@
                         <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-primary-container via-secondary-container to-transparent opacity-80"></div>
 
                         <!-- Target URL Form (Preserving Required Contract: #scanForm & #websiteUrl) -->
-                        <form id="scanForm" class="flex flex-col gap-4">
+                        <form id="scanForm" class="flex flex-col gap-4" novalidate>
                             <div class="flex items-center justify-between font-label-mono-sm text-label-mono-sm">
                                 <span class="text-on-surface-variant">TARGET URI / FQDN</span>
                                 <span class="text-secondary-container font-mono" id="entropy-score">Entropy: Lexical Analysis</span>
@@ -317,8 +315,8 @@
                                 <button type="button" class="preset-pill px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface border border-outline-variant/30 text-xs font-mono transition-colors" data-url="https://accounts.google.com">
                                     accounts.google.com
                                 </button>
-                                <button type="button" class="preset-pill px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface border border-outline-variant/30 text-xs font-mono transition-colors" data-url="https://secure-login-update-verify.com">
-                                    suspicious-sample.com
+                                <button type="button" class="preset-pill px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface border border-outline-variant/30 text-xs font-mono transition-colors" data-url="https://example.org">
+                                    example.org
                                 </button>
                             </div>
                         </div>
@@ -397,16 +395,16 @@
                 <div>
                     <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-low border border-primary-container/30 mb-2">
                         <span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-                        <span class="font-label-mono-sm text-label-mono-sm text-primary tracking-wider uppercase">SOC FLEET SURVEILLANCE</span>
+                        <span class="font-label-mono-sm text-label-mono-sm text-primary tracking-wider uppercase">LOCAL SESSION OVERVIEW</span>
                     </div>
                     <h2 class="font-headline-lg text-3xl md:text-4xl text-on-surface font-bold">Security Operations Overview</h2>
                     <p class="font-body-md text-on-surface-variant max-w-2xl mt-1">
-                        Enterprise telemetry overview, global phishing cluster monitoring, and domain intelligence surveillance.
+                        Local, non-persistent overview. No enterprise monitoring, global phishing cluster feed, or live threat database is connected.
                     </p>
                 </div>
                 <div class="flex items-center gap-3">
                     <span class="px-3 py-1 rounded-lg bg-surface-container font-label-mono-sm text-xs text-outline border border-outline-variant/30">
-                        MONITORING REPOSITORIES (DEMO)
+                        STATIC OVERVIEW
                     </span>
                 </div>
             </div>
@@ -416,72 +414,72 @@
                 <div class="p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-lg flex flex-col justify-between">
                     <div class="flex items-center justify-between mb-4">
                         <span class="font-label-mono-sm text-xs text-outline tracking-wider uppercase">DOMAINS ANALYZED</span>
-                        <span class="px-2 py-0.5 rounded-full bg-secondary-container/15 text-secondary-container font-mono text-[11px] font-bold">+18.4%</span>
+                        <span class="px-2 py-0.5 rounded-full bg-surface-container-high text-outline font-mono text-[11px] font-bold">NOT TRACKED</span>
                     </div>
                     <div class="flex items-baseline gap-2 mb-2">
-                        <span class="font-data-metric text-4xl text-on-surface font-bold">24,892</span>
+                        <span class="font-data-metric text-4xl text-on-surface font-bold">—</span>
                         <span class="font-label-mono-sm text-xs text-outline">TARGETS</span>
                     </div>
-                    <p class="font-body-sm text-xs text-on-surface-variant">Global website security investigations</p>
+                    <p class="font-body-sm text-xs text-on-surface-variant">No persistent local analysis history</p>
                     <div class="mt-4 w-full h-1 bg-surface-container-highest rounded-full overflow-hidden">
-                        <div class="bg-secondary-container w-3/4 h-full"></div>
+                        <div class="bg-secondary-container w-0 h-full"></div>
                     </div>
                 </div>
 
                 <div class="p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-lg flex flex-col justify-between">
                     <div class="flex items-center justify-between mb-4">
                         <span class="font-label-mono-sm text-xs text-outline tracking-wider uppercase">PHISHING CLUSTERS</span>
-                        <span class="px-2 py-0.5 rounded-full bg-error/15 text-error font-mono text-[11px] font-bold">ACTIVE SURGE</span>
+                        <span class="px-2 py-0.5 rounded-full bg-surface-container-high text-outline font-mono text-[11px] font-bold">NOT CONNECTED</span>
                     </div>
                     <div class="flex items-baseline gap-2 mb-2">
-                        <span class="font-data-metric text-4xl text-error font-bold">1,842</span>
+                        <span class="font-data-metric text-4xl text-error font-bold">—</span>
                         <span class="font-label-mono-sm text-xs text-outline">DETECTED</span>
                     </div>
-                    <p class="font-body-sm text-xs text-on-surface-variant">Corroborated malicious credential harvesters</p>
+                    <p class="font-body-sm text-xs text-on-surface-variant">No clustering pipeline or verified count</p>
                     <div class="mt-4 w-full h-1 bg-surface-container-highest rounded-full overflow-hidden">
-                        <div class="bg-error w-2/3 h-full"></div>
+                        <div class="bg-error w-0 h-full"></div>
                     </div>
                 </div>
 
                 <div class="p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-lg flex flex-col justify-between">
                     <div class="flex items-center justify-between mb-4">
                         <span class="font-label-mono-sm text-xs text-outline tracking-wider uppercase">BRAND LOOKALIKES</span>
-                        <span class="px-2 py-0.5 rounded-full bg-primary-container/20 text-primary font-mono text-[11px] font-bold">CONFUSABLE</span>
+                        <span class="px-2 py-0.5 rounded-full bg-surface-container-high text-outline font-mono text-[11px] font-bold">PER SCAN</span>
                     </div>
                     <div class="flex items-baseline gap-2 mb-2">
-                        <span class="font-data-metric text-4xl text-primary font-bold">419</span>
+                        <span class="font-data-metric text-4xl text-primary font-bold">—</span>
                         <span class="font-label-mono-sm text-xs text-outline">IDENTIFIED</span>
                     </div>
-                    <p class="font-body-sm text-xs text-on-surface-variant">Unicode confusables & typosquatting twins</p>
+                    <p class="font-body-sm text-xs text-on-surface-variant">No global total; inspect indicators per result</p>
                     <div class="mt-4 w-full h-1 bg-surface-container-highest rounded-full overflow-hidden">
-                        <div class="bg-primary-container w-1/2 h-full"></div>
+                        <div class="bg-primary-container w-0 h-full"></div>
                     </div>
                 </div>
 
                 <div class="p-6 rounded-2xl bg-surface-container-low border border-outline-variant/30 shadow-lg flex flex-col justify-between">
                     <div class="flex items-center justify-between mb-4">
                         <span class="font-label-mono-sm text-xs text-outline tracking-wider uppercase">INFERENCE LATENCY</span>
-                        <span class="px-2 py-0.5 rounded-full bg-secondary-container/15 text-secondary-container font-mono text-[11px] font-bold">SUB-SECOND</span>
+                        <span class="px-2 py-0.5 rounded-full bg-surface-container-high text-outline font-mono text-[11px] font-bold">NOT MEASURED</span>
                     </div>
                     <div class="flex items-baseline gap-2 mb-2">
-                        <span class="font-data-metric text-4xl text-secondary-container font-bold">31.4</span>
-                        <span class="font-label-mono-sm text-xs text-outline">MS / FEATURE</span>
+                        <span class="font-data-metric text-4xl text-secondary-container font-bold">—</span>
+                        <span class="font-label-mono-sm text-xs text-outline">MS / REQUEST</span>
                     </div>
-                    <p class="font-body-sm text-xs text-on-surface-variant">Random Forest & lexical feature extraction</p>
+                    <p class="font-body-sm text-xs text-on-surface-variant">Logistic regression & deterministic URL features</p>
                     <div class="mt-4 w-full h-1 bg-surface-container-highest rounded-full overflow-hidden">
-                        <div class="bg-secondary-container w-4/5 h-full"></div>
+                        <div class="bg-secondary-container w-0 h-full"></div>
                     </div>
                 </div>
             </div>
 
-            <!-- Monitored Surveillance Feed Table -->
+            <!-- Static overview; no persistent threat feed is connected -->
             <div class="bg-surface-container-low rounded-2xl border border-outline-variant/30 overflow-hidden shadow-xl">
                 <div class="p-6 border-b border-outline-variant/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                        <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Threat Surveillance Feed</h3>
-                        <p class="font-body-sm text-outline">Real-time monitored assets & threat cluster records (Demonstration Telemetry)</p>
+                        <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Threat Feed</h3>
+                        <p class="font-body-sm text-outline">No persistent records are collected; use the scanner for a current assessment</p>
                     </div>
-                    <span class="font-label-mono-sm text-xs text-secondary-container font-bold">LIVE TELEMETRY ACTIVE</span>
+                    <span class="font-label-mono-sm text-xs text-secondary-container font-bold">NO LIVE FEED CONNECTED</span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left font-body-sm text-xs">
@@ -495,27 +493,7 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-outline-variant/20 font-mono">
-                            <tr class="hover:bg-surface-container/50 transition-colors">
-                                <td class="p-4 text-on-surface font-bold">login-paypal-security.com</td>
-                                <td class="p-4 text-primary">PayPal</td>
-                                <td class="p-4 text-outline">brand_token_in_label</td>
-                                <td class="p-4"><span class="px-2.5 py-0.5 rounded bg-error/20 text-error font-bold">HIGH RISK</span></td>
-                                <td class="p-4"><button type="button" class="preset-pill text-secondary-container hover:underline" data-url="https://login-paypal-security.com">Inspect →</button></td>
-                            </tr>
-                            <tr class="hover:bg-surface-container/50 transition-colors">
-                                <td class="p-4 text-on-surface font-bold">accounts-google-verify.net</td>
-                                <td class="p-4 text-primary">Google</td>
-                                <td class="p-4 text-outline">exact_brand_label_different_domain</td>
-                                <td class="p-4"><span class="px-2.5 py-0.5 rounded bg-error/20 text-error font-bold">CRITICAL RISK</span></td>
-                                <td class="p-4"><button type="button" class="preset-pill text-secondary-container hover:underline" data-url="https://accounts-google-verify.net">Inspect →</button></td>
-                            </tr>
-                            <tr class="hover:bg-surface-container/50 transition-colors">
-                                <td class="p-4 text-on-surface font-bold">paypal.com</td>
-                                <td class="p-4 text-secondary-container">PayPal (Authentic)</td>
-                                <td class="p-4 text-outline">canonical_domain_reference</td>
-                                <td class="p-4"><span class="px-2.5 py-0.5 rounded bg-secondary-container/20 text-secondary-container font-bold">LOW RISK</span></td>
-                                <td class="p-4"><button type="button" class="preset-pill text-secondary-container hover:underline" data-url="https://paypal.com">Inspect →</button></td>
-                            </tr>
+                            <tr><td colspan="5" class="p-4 text-outline">No persistent threat records. Run a scan; inconclusive and failed checks are not safety confirmations.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -532,7 +510,7 @@
                 <span class="font-label-mono-sm text-xs text-primary uppercase tracking-widest font-bold">ENGINEERING ARCHITECTURE</span>
                 <h2 class="font-headline-lg text-3xl md:text-5xl text-on-surface font-bold mt-2">Explainable Defensive Intelligence</h2>
                 <p class="font-body-md text-on-surface-variant mt-3">
-                    MimicTrace AI combines lexical heuristics, cryptographic validation, and multi-signal evidence fusion to establish transparent threat assessments without black-box opacity.
+                    MimicTrace AI combines deterministic URL features, local machine-learning output, bounded infrastructure evidence, brand checks, and transparent heuristic fusion; it does not certify website safety.
                 </p>
             </div>
 
@@ -542,7 +520,7 @@
                     <span class="material-symbols-outlined text-primary text-[32px] mb-4">code</span>
                     <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold mb-2">Lexical URL Heuristics</h3>
                     <p class="font-body-sm text-on-surface-variant leading-relaxed">
-                        Evaluates Shannon entropy, suspicious token clusters, character distributions, and structural anomalies within target URIs.
+                        Extracts ten deterministic URL features; a display-only Shannon-entropy preview is not a model input.
                     </p>
                 </div>
 
@@ -550,7 +528,7 @@
                     <span class="material-symbols-outlined text-secondary-container text-[32px] mb-4">font_download</span>
                     <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold mb-2">Unicode & Brand Confusables</h3>
                     <p class="font-body-sm text-on-surface-variant leading-relaxed">
-                        Scrutinizes homoglyphs, Cyrillic/Greek script mixing, and edit-distance permutations to unmask deceptive brand impersonations.
+                        Checks a small local catalog for homoglyphs, mixed scripts, token reuse, and one-edit lookalikes; similarity does not prove impersonation.
                     </p>
                 </div>
 
@@ -558,7 +536,7 @@
                     <span class="material-symbols-outlined text-primary text-[32px] mb-4">hub</span>
                     <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold mb-2">Relationship Graph Intelligence</h3>
                     <p class="font-body-sm text-on-surface-variant leading-relaxed">
-                        Constructs verifiable entity links connecting target URLs, resolved domains, brand candidates, and network infrastructure.
+                        Constructs bounded relationship edges from observed evidence; links do not establish ownership, affiliation, or malicious intent.
                     </p>
                 </div>
 
@@ -566,7 +544,7 @@
                     <span class="material-symbols-outlined text-secondary-container text-[32px] mb-4">dns</span>
                     <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold mb-2">Infrastructure Telemetry</h3>
                     <p class="font-body-sm text-on-surface-variant leading-relaxed">
-                        Interrogates live DNS record topologies (A, AAAA, MX, NS, TXT), TLS certificate validity, and WHOIS domain registration age.
+                        When deeper analysis is requested, collects bounded DNS (A, AAAA, MX, NS, TXT), verified TLS, and WHOIS evidence where available; failures remain unknown.
                     </p>
                 </div>
 
@@ -580,9 +558,9 @@
 
                 <div class="p-8 rounded-2xl bg-surface-container-low border border-outline-variant/30 hover:border-secondary-container transition-all">
                     <span class="material-symbols-outlined text-secondary-container text-[32px] mb-4">verified</span>
-                    <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold mb-2">Calibrated Zero-Fabrication</h3>
+                    <h3 class="font-headline-sm text-headline-sm text-on-surface font-bold mb-2">Uncertainty-Aware Evidence Fusion</h3>
                     <p class="font-body-sm text-on-surface-variant leading-relaxed">
-                        Operates on rigorous statistical principles: scores reflect heuristic indicator weights, and uncalibrated models never fabricate false verdicts.
+                        Scores reflect heuristic indicator weights; missing evidence is not safety. Only the own-brand visual path uses separately calibrated thresholds.
                     </p>
                 </div>
 

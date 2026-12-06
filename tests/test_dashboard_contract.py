@@ -59,6 +59,23 @@ class TestDashboardContract(unittest.TestCase):
         self.assertIn("deeperAnalysisResults", parser.elements_by_id)
         self.assertIn("/static/js/script.js", parser.script_sources)
 
+    def test_dashboard_does_not_claim_fabricated_live_telemetry(self):
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+        response.close()
+
+        self.assertNotIn("Random Forest", html)
+        self.assertNotIn("24,892", html)
+        self.assertNotIn("ACTIVE SURGE", html)
+        self.assertNotIn("LIVE TELEMETRY ACTIVE", html)
+        self.assertNotIn("PayPal (Authentic)", html)
+        script_response = self.client.get("/static/js/script.js")
+        script = script_response.get_data(as_text=True)
+        script_response.close()
+        self.assertNotIn("Random Forest", script)
+        self.assertIn("NO LIVE FEED CONNECTED", html)
+        self.assertIn("never treated as safe", html)
+
     def test_dashboard_script_uses_text_nodes_not_html_insertion(self):
         response = self.client.get("/static/js/script.js")
 
@@ -169,6 +186,24 @@ class TestDashboardContract(unittest.TestCase):
 
         self.assertIn('scoreIsUnknown', script)
         self.assertIn('text-warn', script)
+
+    def test_script_handles_verdict_reason_and_html_uninspected(self):
+        """The UI dynamically renders verdict_reason and distinguishes uninspected HTML from general telemetry failure."""
+        response = self.client.get("/static/js/script.js")
+        script = response.get_data(as_text=True)
+        response.close()
+
+        self.assertIn('riskAssessment.verdict_reason', script)
+        self.assertIn('HTML Content Uninspected', script)
+        self.assertIn('Verdict Reason:', script)
+
+    def test_source_statuses_declared_once(self):
+        """A duplicate const declaration aborts the whole dashboard script."""
+        response = self.client.get("/static/js/script.js")
+        script = response.get_data(as_text=True)
+        response.close()
+
+        self.assertEqual(script.count("const sourceStatuses = "), 1)
 
 
 if __name__ == "__main__":

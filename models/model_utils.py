@@ -15,6 +15,9 @@ DEFAULT_DATASET_PATH = (
     PROJECT_ROOT / "datasets" / "raw" / "phiusiil_phishing_url_dataset.zip"
 )
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "phishing_url_model.joblib"
+EXPECTED_MODEL_SHA256 = (
+    "F498A0D2144F27A31F5F7CD8D91BD912B60ABE1A2950169C80C0975A25434371"
+)
 DATASET_SOURCE = (
     "https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset"
 )
@@ -31,6 +34,24 @@ def sha256_file(path):
         for block in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def verify_model_artifact(path, expected_sha256=EXPECTED_MODEL_SHA256):
+    """Return the artifact SHA-256 after enforcing the pinned production hash.
+
+    ``expected_sha256=None`` is an explicit opt-out for synthetic test
+    artifacts only. Production callers must use the pinned default.
+    """
+    actual = sha256_file(path).upper()
+    if expected_sha256 is None:
+        return actual
+    expected = str(expected_sha256).upper()
+    if actual != expected:
+        raise ValueError(
+            f"Model SHA-256 mismatch: expected {expected}, got {actual}. "
+            "Refusing to deserialize an unverified artifact."
+        )
+    return actual
 
 
 def load_dataset_frame(dataset_path=DEFAULT_DATASET_PATH):

@@ -91,6 +91,10 @@ _GRAPH_SIGNALS: List[Tuple[str, int, str]] = [
     ("graph_resembles_brand_domain",      10, "Relationship graph found text-based brand resemblance"),
 ]
 
+_VISUAL_SIGNALS: List[Tuple[str, int, str]] = [
+    ("visual_brand_match",                15, "Calibrated visual comparison matched an approved brand reference"),
+]
+
 _NEGATIVE_SIGNALS: List[Tuple[str, int, str]] = [
     ("tls_verified",                      -8, "TLS certificate is valid and verified"),
     ("domain_established",               -10, "Domain has been registered for more than two years"),
@@ -105,7 +109,7 @@ _ALL_SIGNALS: Dict[str, str] = {
     for group in (
         _BRAND_SIGNALS, _HTML_SIGNALS, _URL_SIGNALS,
         _ML_SIGNALS, _DOMAIN_SIGNALS, _TLS_SIGNALS,
-        _GRAPH_SIGNALS, _NEGATIVE_SIGNALS,
+        _GRAPH_SIGNALS, _VISUAL_SIGNALS, _NEGATIVE_SIGNALS,
     )
     for sid, _, desc in group
 }
@@ -114,7 +118,7 @@ _SIGNAL_WEIGHT: Dict[str, int] = {
     for group in (
         _BRAND_SIGNALS, _HTML_SIGNALS, _URL_SIGNALS,
         _ML_SIGNALS, _DOMAIN_SIGNALS, _TLS_SIGNALS,
-        _GRAPH_SIGNALS, _NEGATIVE_SIGNALS,
+        _GRAPH_SIGNALS, _VISUAL_SIGNALS, _NEGATIVE_SIGNALS,
     )
     for sid, weight, _ in group
 }
@@ -131,6 +135,7 @@ _GROUP_CAPS: Dict[str, int] = {
     "ml":     12,   # max total contribution from ML signals
     "tls":    15,   # max total contribution from TLS signals
     "graph":  10,   # max total contribution from graph signals
+    "visual": 15,   # max total contribution from calibrated visual signals
 }
 
 _SIGNAL_GROUP: Dict[str, str] = {
@@ -143,6 +148,7 @@ _SIGNAL_GROUP: Dict[str, str] = {
         "domain": _DOMAIN_SIGNALS,
         "tls":    _TLS_SIGNALS,
         "graph":  _GRAPH_SIGNALS,
+        "visual": _VISUAL_SIGNALS,
     }.items()
     for sid, _, _ in signals
 }
@@ -399,6 +405,26 @@ def _extract_graph_signals(
     }
     if "resembles_brand_domain" in edge_types:
         signals.append("graph_resembles_brand_domain")
+    if "visually_resembles_brand" in edge_types:
+        signals.append("visual_brand_match")
+    return signals
+
+
+def _extract_visual_signals(visual_record: Optional[Dict[str, Any]]) -> List[str]:
+    """Return a visual signal only for an observed, calibrated match."""
+    signals: List[str] = []
+    obs = _obs(visual_record)
+    if obs is None:
+        return signals
+    if obs.get("calibration_state") != "calibrated":
+        return signals
+
+    match_result = obs.get("match_result")
+    if not isinstance(match_result, dict):
+        return signals
+    verdict = match_result.get("status", match_result.get("verdict"))
+    if verdict == "match":
+        signals.append("visual_brand_match")
     return signals
 
 
@@ -482,6 +508,40 @@ def _verdict(
     return "low_concern"
 
 
+def _verdict_reason(
+    verdict: str,
+    score: int,
+    sufficiency: str,
+    html_observed: bool,
+    positive_signals: List[str],
+    negative_signals: List[str],
+) -> str:
+    """Generate an honest, human-readable forensic explanation of the verdict."""
+    if verdict == "high_risk":
+        return "High cumulative risk score; multiple severe phishing or deceptive indicators detected."
+    if verdict == "suspicious":
+        return "Suspicious structural, brand impersonation, or form redirection signals detected."
+    if verdict == "low_concern":
+        return "Minor or isolated anomalies observed; overall threat indicators remain low."
+    if verdict == "likely_safe":
+        return "Multi-source evidence and static HTML inspection observed with no impersonation or deceptive indicators."
+    if verdict == "inconclusive":
+        if not html_observed and any(s in negative_signals for s in ("tls_verified", "domain_established")):
+            return (
+                "Infrastructure telemetry (such as TLS certificate and domain registration) was verified, "
+                "but website HTML content could not be inspected. Because page elements, forms, and scripts "
+                "could not be evaluated, this assessment remains inconclusive. "
+                "Absence of page content telemetry does not indicate safety."
+            )
+        if sufficiency == "limited":
+            return (
+                "Critical infrastructure telemetry (e.g. DNS, TLS, or WHOIS) was unreachable or unavailable. "
+                "The target website could not be conclusively assessed."
+            )
+        return "Collected evidence is insufficient or inconclusive to certify website safety."
+    return "Analysis completed."
+
+
 def _evidence_sufficiency(
     evidence: Dict[str, Any],
     positive_signals: List[str],
@@ -491,7 +551,7 @@ def _evidence_sufficiency(
     Does not describe accuracy — only how many evidence sources contributed.
     """
     observed_sources = 0
-    for key in ("html", "brand", "domain", "tls"):
+    for key in ("html", "brand", "domain", "tls", "visual"):
         rec = evidence.get(key)
         if isinstance(rec, dict) and rec.get("status") == "observed":
             observed_sources += 1
@@ -540,6 +600,8 @@ def _build_recommended_actions(
         actions.append("The domain uses visually deceptive characters. Navigate via official bookmarks or typed URLs only.")
     if "html_cross_domain_form" in positive_signals:
         actions.append("A form on this page submits data to a different website, which is unusual for legitimate services.")
+    if "visual_brand_match" in positive_signals:
+        actions.append("The uploaded image resembles a configured brand reference. Compare this site with the official website through a trusted bookmark or typed URL before entering credentials.")
     if "tls_verification_failed" in positive_signals:
         actions.append("The TLS certificate is not trusted. Never enter credentials on a site with certificate errors.")
 
@@ -598,7 +660,7 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
     dict
         risk_score         : int   0–100 (not a probability)
         risk_level         : str   low | moderate | high | critical
-        verdict            : str   likely_safe | low_concern | suspicious | high_risk
+        verdict            : str   likely_safe | low_concern | suspicious | high_risk | inconclusive
         evidence_sufficiency: str  sufficient | partial | limited
         contributing_indicators : list of {signal_id, description}
         negative_indicators     : list of {signal_id, description}
@@ -667,6 +729,7 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
     neg_signals.extend(tls_neg)
 
     pos_signals.extend(_extract_graph_signals(evidence.get("relationships")))
+    pos_signals.extend(_extract_visual_signals(evidence.get("visual")))
 
     # De-duplicate while preserving order
     seen: set = set()
@@ -682,6 +745,12 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
             seen_neg.add(s)
             deduped_neg.append(s)
 
+    if "visual_brand_match" in deduped_pos:
+        limitations.append(
+            "A calibrated visual match is structural similarity evidence only. "
+            "It does not establish impersonation, brand ownership, authorization, or malicious intent."
+        )
+
     # -- Compute score -------------------------------------------------------
     score = _score_signals(deduped_pos, deduped_neg)
     level = _risk_level(score)
@@ -695,6 +764,15 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
     # Ensure an inconclusive verdict is never represented as a reassuring risk level.
     if verdict == "inconclusive":
         level = "inconclusive"
+
+    verdict_reason = _verdict_reason(
+        verdict,
+        score,
+        sufficiency,
+        html_observed,
+        deduped_pos,
+        deduped_neg,
+    )
 
     # -- Build structured output ---------------------------------------------
     contributing = [_build_indicator_detail(s) for s in deduped_pos]
@@ -717,6 +795,7 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
         "risk_score": score,
         "risk_level": level,
         "verdict": verdict,
+        "verdict_reason": verdict_reason,
         "evidence_sufficiency": sufficiency,
         "assessment_state": "inconclusive" if verdict == "inconclusive" else "conclusive",
         "contributing_indicators": contributing,
@@ -732,6 +811,7 @@ def _empty_assessment(reason: str) -> Dict[str, Any]:
         "risk_score": 0,
         "risk_level": "inconclusive",
         "verdict": "inconclusive",
+        "verdict_reason": reason,
         "evidence_sufficiency": "limited",
         "assessment_state": "inconclusive",
         "contributing_indicators": [],

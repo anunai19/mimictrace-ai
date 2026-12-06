@@ -17,6 +17,31 @@ BRAND_CATALOG = (
     ("PayPal", "paypal.com"),
 )
 
+_EXTENDED_BRAND_CATALOG = list(BRAND_CATALOG)
+
+
+def get_registered_brands():
+    """Return the currently registered brand reference catalog."""
+    return tuple(_EXTENDED_BRAND_CATALOG)
+
+
+def register_brand_reference(brand_name: str, canonical_domain: str):
+    """Extensibility API: register an additional approved reference brand."""
+    if not isinstance(brand_name, str) or not brand_name.strip():
+        raise ValueError("Brand name must be a non-empty string.")
+    if not isinstance(canonical_domain, str) or not canonical_domain.strip():
+        raise ValueError("Canonical domain must be a non-empty string.")
+    canonical_domain = canonical_domain.strip().lower()
+    entry = (brand_name.strip(), canonical_domain)
+    if entry not in _EXTENDED_BRAND_CATALOG:
+        _EXTENDED_BRAND_CATALOG.append(entry)
+
+
+def reset_brand_catalog():
+    """Reset the extensible brand catalog back to the approved default baseline."""
+    _EXTENDED_BRAND_CATALOG.clear()
+    _EXTENDED_BRAND_CATALOG.extend(BRAND_CATALOG)
+
 _TLD_EXTRACTOR = tldextract.TLDExtract(
     suffix_list_urls=(),
     cache_dir=None,
@@ -179,10 +204,16 @@ def _candidate(name, canonical_domain, method, strength):
     }
 
 
-def analyze_brand_impersonation(url):
-    """Compare a URL hostname to a small local brand catalog without networking."""
+def analyze_brand_impersonation(url, catalog=None):
+    """Compare a URL hostname to an approved local brand catalog without networking."""
+    active_catalog = catalog if catalog is not None else get_registered_brands()
+    catalog_count = len(active_catalog)
+    if catalog_count == 5:
+        count_desc = "five manually selected canonical domains"
+    else:
+        count_desc = f"{catalog_count} configured canonical domains"
     uncertainty = [
-        "The catalog contains five manually selected canonical domains and has no aliases.",
+        f"The catalog contains {count_desc} and has no aliases.",
         "Catalog entries are not independently verified; resemblance does not establish ownership or affiliation.",
         "Similarity is heuristic and does not prove phishing or impersonation.",
         "Unicode confusable handling uses NFKC and a limited set of mapped characters; coverage is incomplete.",
@@ -275,8 +306,9 @@ def analyze_brand_impersonation(url):
         prefix = ascii_hostname[: -(len(registrable_domain) + 1)]
         prefix_labels = prefix.split(".")
 
-    for name, canonical_domain in BRAND_CATALOG:
-        brand_label = canonical_domain.split(".", 1)[0]
+    for name, canonical_domain in active_catalog:
+        extracted_brand = _TLD_EXTRACTOR(canonical_domain).domain or canonical_domain.split(".", 1)[0]
+        brand_label = extracted_brand
         if (
             ascii_hostname == canonical_domain
             or ascii_hostname.endswith("." + canonical_domain)

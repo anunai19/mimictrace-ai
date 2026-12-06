@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from http.client import HTTPException, HTTPResponse, IncompleteRead
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
+import certifi
+
 from detection.destination_safety import (
     DEFAULT_DNS_TIMEOUT_SECONDS,
     DestinationSafetyError,
@@ -21,9 +23,9 @@ from detection.destination_safety import (
 )
 
 
-HTML_RETRIEVAL_DEADLINE_SECONDS = 8.0
-HTML_CONNECT_TIMEOUT_SECONDS = 2.0
-HTML_READ_TIMEOUT_SECONDS = 3.0
+HTML_RETRIEVAL_DEADLINE_SECONDS = 10.0
+HTML_CONNECT_TIMEOUT_SECONDS = 3.5
+HTML_READ_TIMEOUT_SECONDS = 4.0
 MAX_HTML_BODY_BYTES = 1024 * 1024
 MAX_RESPONSE_HEADER_BYTES = 32 * 1024
 MAX_CHUNK_LINE_BYTES = 8 * 1024
@@ -52,6 +54,10 @@ _WORKER_ERRORS = frozenset({
     "https_downgrade",
     "worker_failed",
 })
+
+
+def _create_verified_ssl_context():
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 class _BasicLimitInformation(ctypes.Structure):
@@ -385,7 +391,7 @@ def _request_one_hop(url, deadline):
 
         remaining = _remaining(deadline)
         raw_socket.settimeout(min(HTML_READ_TIMEOUT_SECONDS, remaining))
-        context = ssl.create_default_context()
+        context = _create_verified_ssl_context()
         if not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED:
             raise _FetchFailure("tls_verification_failed")
         try:
@@ -418,7 +424,7 @@ def _request_one_hop(url, deadline):
         request = (
             f"GET {target} HTTP/1.1\r\n"
             f"Host: {host_header}\r\n"
-            "User-Agent: MimicTrace-Static-Analyzer/1.0\r\n"
+            "User-Agent: MimicTrace-Static-Analyzer/1.0 (https://github.com/anunai19/mimictrace-ai; security-research)\r\n"
             "Accept: text/html, application/xhtml+xml\r\n"
             "Accept-Encoding: identity\r\n"
             "Connection: close\r\n"

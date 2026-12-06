@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "MimicTrace AI Browser Protection",
+  "version": "0.3.0",
+  "description": "Checks opened page URLs with the local MimicTrace AI backend and shows warnings or a protection interstitial for suspicious/high-risk results.",
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "ui/popup.html",
+    "default_icon": "ui/icon48.png"
+  },
+  "icons": {
+    "48": "ui/icon48.png"
+  },
+  "options_page": "ui/options.html",
+  "permissions": [
+    "storage",
+    "tabs",
+    "notifications"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:5000/*",
+    "http://localhost:5000/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  }
+}

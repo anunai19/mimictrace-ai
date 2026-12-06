@@ -8,6 +8,9 @@ from detection.brand_analyzer import (
     BRAND_CATALOG,
     _TLD_EXTRACTOR,
     analyze_brand_impersonation,
+    get_registered_brands,
+    register_brand_reference,
+    reset_brand_catalog,
 )
 from detection.evidence import EvidenceRecord
 
@@ -234,6 +237,31 @@ class TestBrandAnalyzer(unittest.TestCase):
             set(record.to_dict()),
             {"source", "observation", "status", "uncertainty"},
         )
+
+    def test_extensible_brand_catalog_registration_and_matching(self):
+        try:
+            self.assertEqual(len(get_registered_brands()), 5)
+            register_brand_reference("Wikipedia", "wikipedia.org")
+            self.assertEqual(len(get_registered_brands()), 6)
+            self.assertIn(("Wikipedia", "wikipedia.org"), get_registered_brands())
+
+            # Canonical match against the newly registered brand
+            rec_canonical = analyze_brand_impersonation("https://en.wikipedia.org/")
+            self.assertEqual(rec_canonical.status, "observed")
+            self.assertTrue(any(m["brand"] == "Wikipedia" and m["method"] == "canonical_domain_or_subdomain" for m in rec_canonical.observation["matches"]))
+
+            # Impersonation match against the newly registered brand
+            rec_impersonation = analyze_brand_impersonation("https://wikipedia-login.net/")
+            self.assertEqual(rec_impersonation.status, "observed")
+            self.assertTrue(any(m["brand"] == "Wikipedia" and m["method"] == "brand_token_in_registrable_label" for m in rec_impersonation.observation["matches"]))
+
+            # Custom one-off catalog parameter support
+            custom_catalog = (("AcmeCorp", "acme-corp.com"),)
+            rec_custom = analyze_brand_impersonation("https://acme-corp.com/", catalog=custom_catalog)
+            self.assertTrue(any(m["brand"] == "AcmeCorp" for m in rec_custom.observation["matches"]))
+        finally:
+            reset_brand_catalog()
+            self.assertEqual(len(get_registered_brands()), 5)
 
 
 if __name__ == "__main__":

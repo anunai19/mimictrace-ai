@@ -1,7 +1,52 @@
 {
-  "catalog_version": "1.0.0-uncalibrated",
-  "mode": "hash_only",
-  "calibration_status": "uncalibrated",
-  "description": "MimicTrace AI Stage 6B Reference Brand Catalog Manifest",
-  "brands": {}
+  "catalog_version": "1.0.0-calibrated",
+  "mode": "asset_backed",
+  "calibration_status": "calibrated",
+  "description": "MimicTrace AI own-brand visual reference catalog; original generated mark variants; not third-party brand detection.",
+  "calibration": {
+    "phash_max_distance": 12,
+    "dhash_max_distance": 6,
+    "combined_max_distance": 14,
+    "min_margin": 1,
+    "method": "local_own_brand_calibration",
+    "notes": "Original generated MimicTrace AI mark variants; self-variant max combined distance 10, negative minimum combined distance 49; wordmark excluded because it is structurally distinct from the mark."
+  },
+  "brands": {
+    "mimictrace_ai": {
+      "brand_name": "MimicTrace AI",
+      "canonical_domain": "mimictrace.ai",
+      "variants": [
+        {
+          "variant_id": "mimictrace_ai_1",
+          "asset_path": "assets/mimictrace_ai/mimictrace_ai_1.png",
+          "sha256": "79e52dffcb708846e79144fa02365bf1755c5506caf53b1986244ef331bb773b",
+          "aspect_ratio": 1.0,
+          "precomputed_hashes": {
+            "phash_64": "9db5252ddac26a68",
+            "dhash_64": "096996964ccc7103"
+          }
+        },
+        {
+          "variant_id": "mimictrace_ai_2",
+          "asset_path": "assets/mimictrace_ai/mimictrace_ai_2.png",
+          "sha256": "9cbfbeca41bec58156e301fed8c3d31526ba36c3f23cab3d7a6a0e8db68d485e",
+          "aspect_ratio": 1.0,
+          "precomputed_hashes": {
+            "phash_64": "9997253d9bd26268",
+            "dhash_64": "016996964ccc7103"
+          }
+        },
+        {
+          "variant_id": "mimictrace_ai_3",
+          "asset_path": "assets/mimictrace_ai/mimictrace_ai_3.png",
+          "sha256": "93439510b562ba9328761e61d416f363f430a9be3eca952586d3702b49011aab",
+          "aspect_ratio": 1.0,
+          "precomputed_hashes": {
+            "phash_64": "9db5252ddac26a68",
+            "dhash_64": "096996964ccc710b"
+          }
+        }
+      ]
+    }
+  }
 }

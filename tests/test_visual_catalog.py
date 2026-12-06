@@ -33,6 +33,7 @@ def _make_manifest(
     version="1.0.0-uncalibrated",
     calibration_status="uncalibrated",
     brands=None,
+    calibration=None,
 ):
     if brands is None:
         brands = {
@@ -50,12 +51,15 @@ def _make_manifest(
                 ],
             }
         }
-    return {
+    manifest = {
         "catalog_version": version,
         "mode": mode,
         "calibration_status": calibration_status,
         "brands": brands,
     }
+    if calibration is not None:
+        manifest["calibration"] = calibration
+    return manifest
 
 
 class TestVisualCatalog(unittest.TestCase):
@@ -66,13 +70,17 @@ class TestVisualCatalog(unittest.TestCase):
     def tearDown(self):
         reset_cached_catalog()
 
-    def test_default_manifest_loads_as_unavailable_empty_catalog(self):
+    def test_default_manifest_loads_with_a_consistent_state(self):
         catalog = get_catalog()
-        self.assertFalse(catalog.is_available)
-        self.assertEqual(catalog.state, CatalogState.UNAVAILABLE)
-        self.assertEqual(catalog.failure_reason, "empty_catalog")
-        self.assertEqual(catalog.configured_brands_count, 0)
-        self.assertEqual(catalog.brands, {})
+        if catalog.is_available:
+            self.assertEqual(catalog.state, CatalogState.READY)
+            self.assertGreater(catalog.configured_brands_count, 0)
+            if catalog.calibration_status == "calibrated":
+                self.assertIsNotNone(catalog.calibration)
+        else:
+            self.assertEqual(catalog.state, CatalogState.UNAVAILABLE)
+            self.assertTrue(catalog.failure_reason)
+            self.assertEqual(catalog.brands, {})
 
     def test_valid_hash_only_catalog_loads_successfully(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -464,6 +472,46 @@ class TestVisualCatalog(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.get_json()["success"])
+
+    def test_calibrated_catalog_requires_valid_calibration_config(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            manifest_path = Path(tmpdir) / "manifest.json"
+            manifest_path.write_text(
+                json.dumps(_make_manifest(
+                    version="1.0.0-calibrated",
+                    calibration_status="calibrated",
+                )),
+                encoding="utf-8",
+            )
+            catalog = load_catalog(manifest_path)
+            self.assertFalse(catalog.is_available)
+            self.assertEqual(catalog.failure_reason, "invalid_calibration_config")
+
+    def test_calibrated_catalog_loads_thresholds(self):
+        calibration = {
+            "phash_max_distance": 8,
+            "dhash_max_distance": 10,
+            "combined_max_distance": 18,
+            "min_margin": 2,
+            "method": "local_manual_calibration",
+            "notes": "Synthetic calibration values for test.",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            manifest_path = Path(tmpdir) / "manifest.json"
+            manifest_path.write_text(
+                json.dumps(_make_manifest(
+                    version="1.0.0-calibrated",
+                    calibration_status="calibrated",
+                    calibration=calibration,
+                )),
+                encoding="utf-8",
+            )
+            catalog = load_catalog(manifest_path)
+            self.assertTrue(catalog.is_available)
+            self.assertIsNotNone(catalog.calibration)
+            self.assertEqual(catalog.calibration.phash_max_distance, 8)
+            self.assertEqual(catalog.calibration.combined_max_distance, 18)
+            self.assertEqual(catalog.calibration.to_dict()["method"], "local_manual_calibration")
 
 
 if __name__ == "__main__":

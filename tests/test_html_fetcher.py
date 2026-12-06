@@ -8,6 +8,8 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+import certifi
+
 from detection.destination_safety import DestinationSafetyError, validate_destination
 from detection.html_fetcher import (
     HTMLFetchResult,
@@ -16,6 +18,7 @@ from detection.html_fetcher import (
     MAX_RESPONSE_HEADER_BYTES,
     _BoundedHTTPResponse,
     _FetchFailure,
+    _create_verified_ssl_context,
     _HeaderLimitExceeded,
     _fetch_document,
     _read_bounded_body,
@@ -635,3 +638,90 @@ class TestHTMLFetcher(unittest.TestCase):
             process.terminate()
             process.join(timeout=1)
         self.assertFalse(process.is_alive())
+
+
+class TestVerifiedTLSContext(unittest.TestCase):
+    def test_context_uses_certifi_bundle_with_verification_enabled(self):
+        ca_path = certifi.where()
+        with patch(
+            "detection.html_fetcher.ssl.create_default_context",
+            wraps=ssl.create_default_context,
+        ) as create_context:
+            context = _create_verified_ssl_context()
+
+        create_context.assert_called_once_with(cafile=ca_path)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertGreater(len(context.get_ca_certs()), 0)
+
+    def test_request_one_hop_uses_certifi_bundle_for_valid_certificate(self):
+        raw_socket = FakeSocket()
+        tls_socket = FakeSocket(
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: text/html; charset=utf-8\r\n"
+            b"Content-Length: 2\r\n"
+            b"\r\n"
+            b"ok"
+        )
+        context = FakeTLSContext(tls_socket)
+        destination = validate_destination(
+            "https://example.com/",
+            resolver=lambda *_args: ["8.8.8.8"],
+        )
+        with patch(
+            "detection.html_fetcher.certifi.where",
+            return_value="certifi-bundle.pem",
+        ), patch(
+            "detection.html_fetcher.validate_destination",
+            return_value=destination,
+        ), patch(
+            "detection.html_fetcher.socket.socket",
+            return_value=raw_socket,
+        ), patch(
+            "detection.html_fetcher.ssl.create_default_context",
+            return_value=context,
+        ) as create_context:
+            status, location, content = _request_one_hop(
+                "https://example.com/",
+                10**12,
+            )
+
+        create_context.assert_called_once_with(cafile="certifi-bundle.pem")
+        self.assertEqual(status, 200)
+        self.assertIsNone(location)
+        self.assertEqual(content, b"ok")
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertEqual(context.server_hostname, "example.com")
+
+    def test_request_one_hop_rejects_invalid_certificate_without_fallback(self):
+        raw_socket = FakeSocket()
+        context = FakeTLSContext(FakeSocket())
+        context.wrap_socket = Mock(
+            side_effect=ssl.SSLCertVerificationError("untrusted certificate")
+        )
+        destination = validate_destination(
+            "https://example.com/",
+            resolver=lambda *_args: ["8.8.8.8"],
+        )
+        with patch(
+            "detection.html_fetcher.certifi.where",
+            return_value="certifi-bundle.pem",
+        ), patch(
+            "detection.html_fetcher.validate_destination",
+            return_value=destination,
+        ), patch(
+            "detection.html_fetcher.socket.socket",
+            return_value=raw_socket,
+        ), patch(
+            "detection.html_fetcher.ssl.create_default_context",
+            return_value=context,
+        ) as create_context:
+            with self.assertRaises(_FetchFailure) as raised:
+                _request_one_hop("https://example.com/", 10**12)
+
+        create_context.assert_called_once_with(cafile="certifi-bundle.pem")
+        self.assertEqual(raised.exception.code, "tls_verification_failed")
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(raw_socket.closed)

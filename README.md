@@ -6,6 +6,8 @@ MimicTrace AI is a research-oriented web application designed to help identify p
 
 It combines multiple detection signals to provide a more informative assessment than relying on a single URL-based prediction.
 
+> **Current working-copy status:** see `docs/FINAL_AUDIT.md` for the verified final state; `docs/CURRENT_STATUS.md` is preserved historical status. The shipped visual catalog is a single-brand **MimicTrace AI** catalog built from original generated mark assets. It covers only your own brand, on `mimictrace.ai` by default; confirm or change the canonical domain before production use.
+
 ## Problem Statement
 
 Phishing and website impersonation attacks use deceptive domains, copied branding, suspicious redirects, and misleading page content to trick users.
@@ -43,12 +45,8 @@ Some checks depend on external network access and the availability of the target
 - Python
 - Flask
 - HTML, CSS, and JavaScript
-- scikit-learn
-- NumPy and pandas
-- Beautiful Soup
-- Requests
-- dnspython
-- NetworkX
+- scikit-learn, NumPy, pandas, and joblib
+- dnspython, python-whois, tldextract, and certifi
 - Pillow
 
 See `requirements.txt` for the project's Python dependencies.
@@ -96,7 +94,7 @@ Install dependencies:
 
 ```powershell
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 Start the application:
@@ -104,6 +102,8 @@ Start the application:
 ```powershell
 python run.py
 ```
+
+`run.py` binds to `127.0.0.1` and enables debug mode only when `FLASK_DEBUG=1`. For a production WSGI server, use `wsgi:app`.
 
 Open the application in your browser:
 
@@ -131,7 +131,7 @@ Install dependencies and start the application:
 
 ```bash
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python run.py
 ```
 
@@ -145,7 +145,9 @@ The Flask application currently exposes these primary endpoints:
 |---|---|---|
 | GET | `/` | Serves the application interface |
 | POST | `/api/analyze` | Performs the primary website analysis |
+| POST | `/api/analyze/lite` | Lightweight assessment without target-site network evidence; used by browser protection |
 | POST | `/api/analyze/deeper` | Performs additional analysis |
+| GET | `/health` | Returns `{"status": "ok"}` when the application is running |
 
 For exact request fields and response structures, refer to the current Flask route implementation in `app/routes.py`.
 
@@ -155,7 +157,7 @@ The machine-learning URL classifier is an optional component.
 
 The application is designed to handle model unavailability gracefully. If the model artifact is absent or cannot be loaded, machine-learning prediction may be reported as unavailable while other detection functionality remains available.
 
-The model artifact is not included in the initial public repository release because its exact training-run provenance has not been conclusively established.
+This working copy contains `models/phishing_url_model.joblib` and a matching training-run provenance record. The runtime verifies the artifact SHA-256 before deserializing it. The provenance records the dataset hash, feature order, grouped split, environment, and artifact hash. Model outputs remain estimates, not guarantees.
 
 ## Dataset Attribution
 
@@ -169,35 +171,49 @@ https://doi.org/10.1016/j.cose.2023.103545
 
 Dataset licence: [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
 
-The dataset is not bundled with this initial public repository release.
+The approved dataset archive is present at `datasets/raw/phiusiil_phishing_url_dataset.zip` in this working copy. Its SHA-256 is recorded in the training-run provenance.
 
 ## Running Tests
 
 Run the test suite from the project root:
 
 ```powershell
-python -m unittest discover -s tests -v
+python -m pytest -q
 ```
 
-Test results should be verified against the current repository state before reporting them as a release result.
+The verified current result is recorded in `docs/FINAL_AUDIT.md`; the pre-change baseline is recorded in `docs/CURRENT_STATUS.md`.
 
 ## Research Documentation
 
 Additional technical and research information is available in:
 
+- `docs/CURRENT_STATUS.md` — verified status for this working copy.
+- `docs/DEPLOYMENT.md` — WSGI, Gunicorn, container, and pre-exposure notes.
 - `docs/architecture.md` — application architecture.
 - `docs/research_notes.md` — dataset research, evaluation considerations, limitations, and provenance notes.
+- `detection/reference_catalog/README.md` — visual catalog setup.
 
 ## Limitations
 
 - Detection results are assessments, not guarantees.
 - A legitimate website may produce suspicious signals, and a phishing website may evade detection.
 - External DNS, certificate, and website checks depend on network availability.
-- Visual similarity and brand detection can produce false positives and false negatives.
+- Visual similarity currently covers only the MimicTrace AI own-brand mark; it has no third-party brand coverage. Even with approved assets, it is structural evidence only.
+- Text-based brand detection covers a small built-in catalog and explicitly incomplete confusable mappings.
 - Machine-learning predictions are optional and depend on the availability of a compatible model artifact.
 - The project has not been established as production-ready or independently validated for real-world security operations.
 
 **Use this project as a research and educational tool, not as a substitute for browser security controls or professional security review.**
+
+## Final completion package
+
+- `docs/FINAL_TECHNICAL_DOCUMENTATION.md` — current technical reference and Windows PowerShell setup/testing.
+- `docs/FINAL_AUDIT.md` — complete audit, verified defects, limitations, exact status.
+- `docs/FINAL_DEMONSTRATION_GUIDE.md` — no-malicious college demo and controlled fixtures.
+- `docs/EXPERIMENT_A_STATUS.md` — Experiment A **PENDING**, blockers, reproducible procedure.
+- `docs/DEPLOYMENT_READINESS.md` — local vs public production and `mimictrace.ai` DNS findings.
+- `docs/ieee_paper/MimicTrace_AI_IEEE_Draft_Final.tex` — honest IEEE-style draft; no acceptance claim.
+- `reports/FINAL_COMPLETION_REPORT.md` — final results, files, blockers, exact PowerShell commands.
 
 ## Licence
 

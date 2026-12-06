@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 import joblib
 
+from models.model_utils import DEFAULT_MODEL_PATH, EXPECTED_MODEL_SHA256, sha256_file
 from models.predict_model import (
+    ModelIntegrityError,
     ModelPredictionError,
     ModelUnavailableError,
     load_model,
@@ -84,7 +86,7 @@ class TestPredictModel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             missing_path = Path(directory) / "missing.joblib"
             with self.assertRaisesRegex(ModelUnavailableError, "missing"):
-                load_model(missing_path)
+                load_model(missing_path, expected_sha256=None)
 
     def test_invalid_model_artifact_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -92,7 +94,7 @@ class TestPredictModel(unittest.TestCase):
             joblib.dump({"unexpected": "content"}, artifact_path)
 
             with self.assertRaisesRegex(ModelUnavailableError, "invalid"):
-                load_model(artifact_path)
+                load_model(artifact_path, expected_sha256=None)
 
     def test_unreadable_model_artifact_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -101,7 +103,7 @@ class TestPredictModel(unittest.TestCase):
 
             with patch("models.predict_model.logger.exception"):
                 with self.assertRaisesRegex(ModelUnavailableError, "could not be loaded"):
-                    load_model(artifact_path)
+                    load_model(artifact_path, expected_sha256=None)
 
     def test_prediction_failure_is_wrapped(self):
         class FailingModel:
@@ -114,6 +116,22 @@ class TestPredictModel(unittest.TestCase):
         ), patch("models.predict_model.logger.exception"):
             with self.assertRaisesRegex(ModelPredictionError, "could not generate"):
                 predict_url_features(FEATURES)
+
+    def test_production_artifact_matches_pinned_hash(self):
+        self.assertEqual(
+            sha256_file(DEFAULT_MODEL_PATH).upper(),
+            EXPECTED_MODEL_SHA256.upper(),
+        )
+
+    def test_hash_mismatch_prevents_deserialization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            artifact_path = Path(directory) / "tampered.joblib"
+            artifact_path.write_bytes(b"tampered artifact")
+
+            with patch("models.predict_model.joblib.load") as loader:
+                with self.assertRaises(ModelIntegrityError):
+                    load_model(artifact_path)
+                loader.assert_not_called()
 
 
 if __name__ == "__main__":

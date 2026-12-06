@@ -4,7 +4,7 @@ from io import BytesIO
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from detection.evidence import EvidenceRecord
-from detection.visual_catalog import get_catalog
+from detection.visual_catalog import CalibrationConfig, get_catalog
 from detection.visual_matcher import compute_image_hashes, hamming_distance
 
 MAX_LOGO_IMAGE_BYTES = 5 * 1024 * 1024
@@ -53,6 +53,47 @@ def _validate_declared_metadata(image_format, filename, content_type):
         extension = basename.rsplit(".", 1)[-1].lower()
         if extension not in expected_extensions:
             raise InvalidLogoImageError()
+
+
+def _evaluate_calibrated_match(evaluations, calibration: CalibrationConfig):
+    """Apply locally calibrated thresholds to sorted hash-distance evaluations."""
+    if not evaluations or calibration is None:
+        return None
+
+    best = evaluations[0]
+    phash_distance = int(best["phash_distance"])
+    dhash_distance = int(best["dhash_distance"])
+    combined_distance = phash_distance + dhash_distance
+
+    distinct_margin = None
+    if len(evaluations) > 1:
+        second = evaluations[1]
+        second_combined = int(second["phash_distance"]) + int(second["dhash_distance"])
+        distinct_margin = second_combined - combined_distance
+
+    thresholds = calibration.to_dict()
+    is_match = (
+        phash_distance <= calibration.phash_max_distance
+        and dhash_distance <= calibration.dhash_max_distance
+        and combined_distance <= calibration.combined_max_distance
+        and (distinct_margin is None or distinct_margin >= calibration.min_margin)
+    )
+    verdict = "match" if is_match else "no_match"
+
+    return {
+        "status": verdict,
+        "verdict": verdict,
+        "method": "calibrated_local_hash_thresholds",
+        "calibration_method": calibration.method,
+        "brand": best["brand"] if is_match else None,
+        "canonical_domain": best["canonical_domain"] if is_match else None,
+        "variant_id": best["variant_id"] if is_match else None,
+        "phash_distance": phash_distance,
+        "dhash_distance": dhash_distance,
+        "combined_distance": combined_distance,
+        "distinct_margin": distinct_margin,
+        "thresholds": thresholds,
+    }
 
 
 def _validate_dimensions(image):
@@ -216,18 +257,36 @@ def analyze_logo_crop(image_bytes=None, *, filename=None, content_type=None, cat
 
     evaluations.sort(key=lambda item: (item["phash_distance"] + item["dhash_distance"], item["phash_distance"]))
 
+    match_result = None
+    if active_catalog.calibration_status == "calibrated":
+        match_result = _evaluate_calibrated_match(evaluations, active_catalog.calibration)
+
     observation["catalog_brands_configured"] = active_catalog.configured_brands_count
     observation["calibration_state"] = active_catalog.calibration_status
-    observation["candidate_brand"] = None
-    observation["reference_variant"] = None
-    observation["match_result"] = None
+    observation["candidate_brand"] = (
+        match_result["brand"] if match_result and match_result["status"] == "match" else None
+    )
+    observation["reference_variant"] = (
+        match_result["variant_id"] if match_result and match_result["status"] == "match" else None
+    )
+    observation["match_result"] = match_result
     observation["evaluations"] = evaluations
 
     uncertainty = list(base_uncertainty)
-    uncertainty.append(
-        "Visual comparison is operating in uncalibrated experimental mode; "
-        "raw distance metrics are provided for observation only without a match verdict."
-    )
+    if active_catalog.calibration_status == "calibrated" and match_result is not None:
+        uncertainty.append(
+            "Locally calibrated thresholds were applied to perceptual hash distances; "
+            "the result is structural similarity evidence only."
+        )
+        if match_result["status"] == "no_match":
+            uncertainty.append(
+                "No reference variant met the configured calibrated match thresholds."
+            )
+    else:
+        uncertainty.append(
+            "Visual comparison is operating in uncalibrated experimental mode; "
+            "raw distance metrics are provided for observation only without a match verdict."
+        )
     if active_catalog.mode == "hash_only":
         uncertainty.append(
             "Reference hashes are precomputed and cannot be independently verified against raster assets at runtime."

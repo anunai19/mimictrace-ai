@@ -1,0 +1,270 @@
+import {
+  DEFAULT_BACKEND_ORIGIN,
+  DEFAULT_TIMEOUT_MS,
+  LITE_ENDPOINT_PATH,
+  RISK_ASSESSMENT_KEYS,
+  clampTimeoutMs,
+  isPlainObject
+} from '../shared/protocol.js';
+import {
+  UrlPolicyError,
+  normalizeBackendOrigin,
+  normalizeUrl
+} from '../shared/url-policy.js';
+
+const RISK_STRING_KEYS = [
+  'risk_level',
+  'verdict',
+  'verdict_reason',
+  'evidence_sufficiency',
+  'assessment_state'
+];
+const RISK_ARRAY_KEYS = [
+  'contributing_indicators',
+  'negative_indicators',
+  'recommended_actions',
+  'limitations'
+];
+
+export class ApiClientError extends Error {
+  constructor(code, message, details = {}) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function buildLiteEndpoint(backendOrigin = DEFAULT_BACKEND_ORIGIN) {
+  return `${normalizeBackendOrigin(backendOrigin)}${LITE_ENDPOINT_PATH}`;
+}
+
+export function validateLiteResponse(payload) {
+  if (!isPlainObject(payload)) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response was not a JSON object.'
+    );
+  }
+
+  if (payload.success !== true) {
+    const backendMessage =
+      typeof payload.error === 'string' && payload.error
+        ? payload.error
+        : 'The backend reported an unsuccessful analysis.';
+    throw new ApiClientError('INVALID_RESPONSE', backendMessage);
+  }
+  if (typeof payload.message !== 'string' || !payload.message) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response did not include a status message.'
+    );
+  }
+
+  const analysis = payload.analysis;
+  if (!isPlainObject(analysis)) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response did not include an analysis object.'
+    );
+  }
+  if (typeof analysis.normalized_url !== 'string' || !analysis.normalized_url) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response did not include a normalized URL.'
+    );
+  }
+  if (typeof analysis.hostname !== 'string' || !analysis.hostname) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response did not include a hostname.'
+    );
+  }
+  if (!isPlainObject(analysis.features)) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response did not include URL features.'
+    );
+  }
+  if (!Object.prototype.hasOwnProperty.call(analysis, 'prediction')) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response did not include a prediction field.'
+    );
+  }
+
+  const assessment = payload.risk_assessment;
+  if (!isPlainObject(assessment)) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The backend response did not include a risk assessment.'
+    );
+  }
+  for (const key of RISK_ASSESSMENT_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(assessment, key)) {
+      throw new ApiClientError(
+        'INVALID_RESPONSE',
+        `The risk assessment is missing "${key}".`
+      );
+    }
+  }
+  if (
+    !Number.isInteger(assessment.risk_score) ||
+    assessment.risk_score < 0 ||
+    assessment.risk_score > 100
+  ) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The risk score was not an integer from 0 to 100.'
+    );
+  }
+  for (const key of RISK_STRING_KEYS) {
+    if (typeof assessment[key] !== 'string') {
+      throw new ApiClientError(
+        'INVALID_RESPONSE',
+        `The risk assessment field "${key}" was not text.`
+      );
+    }
+  }
+  for (const key of RISK_ARRAY_KEYS) {
+    if (!Array.isArray(assessment[key])) {
+      throw new ApiClientError(
+        'INVALID_RESPONSE',
+        `The risk assessment field "${key}" was not a list.`
+      );
+    }
+  }
+  if (!isPlainObject(assessment.evidence_summary)) {
+    throw new ApiClientError(
+      'INVALID_RESPONSE',
+      'The risk assessment evidence summary was not an object.'
+    );
+  }
+
+  const cleanAssessment = {};
+  for (const key of RISK_ASSESSMENT_KEYS) {
+    cleanAssessment[key] = assessment[key];
+  }
+
+  return {
+    success: true,
+    message: payload.message,
+    analysis: {
+      normalized_url: analysis.normalized_url,
+      hostname: analysis.hostname,
+      features: analysis.features,
+      prediction: analysis.prediction
+    },
+    risk_assessment: cleanAssessment
+  };
+}
+
+export async function analyzeLite({
+  url,
+  backendOrigin = DEFAULT_BACKEND_ORIGIN,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch
+} = {}) {
+  let checkedUrl;
+  let normalizedOrigin;
+
+  try {
+    checkedUrl = normalizeUrl(url);
+  } catch (error) {
+    const message = error instanceof UrlPolicyError ? error.message : 'Invalid URL.';
+    throw new ApiClientError('INVALID_URL', message);
+  }
+
+  try {
+    normalizedOrigin = normalizeBackendOrigin(backendOrigin);
+  } catch (error) {
+    const message =
+      error instanceof UrlPolicyError ? error.message : 'Invalid backend origin.';
+    throw new ApiClientError('INVALID_BACKEND_ORIGIN', message);
+  }
+
+  if (typeof fetchImpl !== 'function') {
+    throw new ApiClientError(
+      'FETCH_UNAVAILABLE',
+      'The extension could not make a backend request.'
+    );
+  }
+
+  const effectiveTimeout = clampTimeoutMs(timeoutMs);
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer;
+
+  try {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, effectiveTimeout);
+
+    const response = await fetchImpl(buildLiteEndpoint(normalizedOrigin), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({ url: checkedUrl }),
+      signal: controller.signal
+    });
+
+    if (!response || typeof response.ok !== 'boolean' || typeof response.json !== 'function') {
+      throw new ApiClientError(
+        'INVALID_RESPONSE',
+        'The backend returned an unusable response.'
+      );
+    }
+    if (!response.ok) {
+      throw new ApiClientError(
+        'HTTP_ERROR',
+        `The backend returned HTTP ${response.status}.`,
+        { status: response.status }
+      );
+    }
+
+    let payload;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      if (timedOut || error?.name === 'AbortError') {
+        throw new ApiClientError(
+          'TIMEOUT',
+          'The backend did not respond in time.'
+        );
+      }
+      throw new ApiClientError(
+        'INVALID_JSON',
+        'The backend did not return valid JSON.'
+      );
+    }
+
+    const result = validateLiteResponse(payload);
+    return {
+      ok: true,
+      status: 'assessed',
+      decision: 'assessed',
+      checkedUrl,
+      backendOrigin: normalizedOrigin,
+      result
+    };
+  } catch (error) {
+    if (error instanceof ApiClientError) {
+      throw error;
+    }
+    if (timedOut || error?.name === 'AbortError') {
+      throw new ApiClientError('TIMEOUT', 'The backend did not respond in time.');
+    }
+    throw new ApiClientError(
+      'BACKEND_UNAVAILABLE',
+      'The local MimicTrace AI backend could not be reached.',
+      { cause: error?.message }
+    );
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}

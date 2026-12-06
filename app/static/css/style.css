@@ -1,8 +1,6 @@
 /* MimicTrace AI — Stitch Design System Stylesheet (Stage 9) */
 /* Material Design 3 Dark Theme · Glassmorphism · Cybernetic Telemetry */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
-
 :root {
     /* Stitch Void Surfaces */
     --background: #0e0d15;

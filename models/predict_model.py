@@ -7,7 +7,11 @@ import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
-from models.model_utils import DEFAULT_MODEL_PATH
+from models.model_utils import (
+    DEFAULT_MODEL_PATH,
+    EXPECTED_MODEL_SHA256,
+    verify_model_artifact,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -17,21 +21,38 @@ class ModelUnavailableError(Exception):
     pass
 
 
+class ModelIntegrityError(ModelUnavailableError):
+    """The artifact hash did not match the pinned production artifact."""
+
+
 class ModelPredictionError(Exception):
     pass
 
 
 @lru_cache(maxsize=1)
-def load_model(model_path=DEFAULT_MODEL_PATH):
+def load_model(model_path=DEFAULT_MODEL_PATH, *, expected_sha256=EXPECTED_MODEL_SHA256):
+    """Load the local model artifact only after hash verification.
+
+    Production callers use the pinned artifact hash. Passing
+    ``expected_sha256=None`` is an explicit opt-out for synthetic tests.
+    """
     model_path = Path(model_path)
     if not model_path.is_file():
         raise ModelUnavailableError("The prediction model file is missing.")
 
     try:
-        # joblib uses pickle; only load the fixed application-owned artifact.
+        verified_hash = verify_model_artifact(model_path, expected_sha256)
+    except ValueError as error:
+        logger.warning("Refusing to load unverified model artifact: %s", error)
+        raise ModelIntegrityError(
+            "The saved prediction model hash is not approved."
+        ) from error
+
+    try:
+        # joblib uses pickle; load only after the artifact hash is verified.
         artifact = joblib.load(model_path)
     except Exception as error:
-        logger.exception("Failed to load local prediction artifact.")
+        logger.exception("Failed to load local prediction artifact (SHA-256 %s).", verified_hash)
         raise ModelUnavailableError(
             "The saved prediction model could not be loaded."
         ) from error

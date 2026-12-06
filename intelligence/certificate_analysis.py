@@ -5,6 +5,8 @@ import ssl
 import time
 from typing import Any, Dict, List
 
+import certifi
+
 from detection.destination_safety import (
     DEFAULT_DNS_TIMEOUT_SECONDS,
     DestinationSafetyError,
@@ -45,6 +47,10 @@ def _valid_timeout(value: float) -> bool:
         and math.isfinite(value)
         and value > 0
     )
+
+
+def _create_verified_ssl_context():
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 def _socket_address(address: Any, port: int):
@@ -152,7 +158,7 @@ def analyze_tls_certificate(
         if remaining <= 0:
             raise socket.timeout("TLS total deadline expired")
         raw_socket.settimeout(min(TLS_HANDSHAKE_TIMEOUT_SECONDS, remaining))
-        context = ssl.create_default_context()
+        context = _create_verified_ssl_context()
         if (
             not context.check_hostname
             or context.verify_mode != ssl.CERT_REQUIRED

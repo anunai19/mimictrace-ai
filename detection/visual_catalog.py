@@ -8,7 +8,7 @@ import warnings
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -38,6 +38,28 @@ class CatalogState:
 
 
 @dataclass(frozen=True)
+class CalibrationConfig:
+    """Locally calibrated thresholds for turning raw hash distances into a verdict."""
+
+    phash_max_distance: int
+    dhash_max_distance: int
+    combined_max_distance: int
+    min_margin: int = 0
+    method: str = "unspecified"
+    notes: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "phash_max_distance": self.phash_max_distance,
+            "dhash_max_distance": self.dhash_max_distance,
+            "combined_max_distance": self.combined_max_distance,
+            "min_margin": self.min_margin,
+            "method": self.method,
+            "notes": self.notes,
+        }
+
+
+@dataclass(frozen=True)
 class VisualVariant:
     variant_id: str
     phash_64: str
@@ -63,6 +85,7 @@ class CatalogInstance:
     version: Optional[str]
     calibration_status: Optional[str]
     brands: Dict[str, VisualBrand]
+    calibration: Optional[CalibrationConfig] = None
 
     @property
     def is_available(self) -> bool:
@@ -100,6 +123,43 @@ def _validate_hash(value: str) -> bool:
     if "placeholder" in value.lower() or "not_real" in value.lower():
         return False
     return bool(HASH_PATTERN.match(value))
+
+
+def _bounded_int(value: Any, minimum: int, maximum: int) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < minimum or value > maximum:
+        return None
+    return value
+
+
+def _parse_calibration(value: Any) -> Optional[CalibrationConfig]:
+    """Validate locally supplied calibration thresholds for a matched verdict."""
+    if not isinstance(value, dict):
+        return None
+
+    phash_max = _bounded_int(value.get("phash_max_distance"), 0, 64)
+    dhash_max = _bounded_int(value.get("dhash_max_distance"), 0, 64)
+    combined_max = _bounded_int(value.get("combined_max_distance"), 0, 128)
+    min_margin = _bounded_int(value.get("min_margin", 0), 0, 128)
+    if None in (phash_max, dhash_max, combined_max, min_margin):
+        return None
+
+    method = value.get("method", "unspecified")
+    notes = value.get("notes", "")
+    if not isinstance(method, str) or not method.strip():
+        method = "unspecified"
+    if not isinstance(notes, str):
+        notes = ""
+
+    return CalibrationConfig(
+        phash_max_distance=int(phash_max),
+        dhash_max_distance=int(dhash_max),
+        combined_max_distance=int(combined_max),
+        min_margin=int(min_margin),
+        method=method.strip(),
+        notes=notes,
+    )
 
 
 def _compute_file_sha256(filepath: Path) -> str:
@@ -171,6 +231,11 @@ def _preprocess_and_compute_asset_hashes(asset_path: Path) -> Tuple[str, str]:
                     oriented.close()
 
 
+def compute_asset_hashes(asset_path: Path) -> Tuple[str, str]:
+    """Public wrapper for validating a catalog asset and computing its hashes."""
+    return _preprocess_and_compute_asset_hashes(Path(asset_path))
+
+
 def load_catalog(manifest_path: Optional[Path] = None) -> CatalogInstance:
     path = Path(manifest_path) if manifest_path else DEFAULT_MANIFEST_PATH
 
@@ -199,6 +264,12 @@ def load_catalog(manifest_path: Optional[Path] = None) -> CatalogInstance:
     calibration_status = data.get("calibration_status")
     if calibration_status not in SUPPORTED_CALIBRATION_STATUSES:
         return _unavailable("invalid_calibration_status")
+
+    calibration = None
+    if calibration_status == "calibrated":
+        calibration = _parse_calibration(data.get("calibration"))
+        if calibration is None:
+            return _unavailable("invalid_calibration_config")
 
     brands_data = data.get("brands")
     if not isinstance(brands_data, dict) or len(brands_data) == 0:
@@ -333,6 +404,7 @@ def load_catalog(manifest_path: Optional[Path] = None) -> CatalogInstance:
         version=version,
         calibration_status=calibration_status,
         brands=parsed_brands,
+        calibration=calibration,
     )
 
 

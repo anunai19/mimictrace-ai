@@ -417,10 +417,13 @@ class TestTrainModel(unittest.TestCase):
                 confirm_approved_dataset=True
             )
 
-    def test_original_model_hash_remains_unchanged(self):
+    def test_promoted_model_hash_remains_unchanged(self):
+        # The pre-promotion artifact is preserved at
+        # models/phishing_url_model.original.joblib with SHA-256
+        # 80B646B4AE1B90EE2A80D0214D2A175A05B0E75562FF1FD85D26AE32CD4FEE3E.
         self.assertEqual(
             sha256_file(DEFAULT_MODEL_PATH).upper(),
-            "80B646B4AE1B90EE2A80D0214D2A175A05B0E75562FF1FD85D26AE32CD4FEE3E"
+            "F498A0D2144F27A31F5F7CD8D91BD912B60ABE1A2950169C80C0975A25434371"
         )
 
 

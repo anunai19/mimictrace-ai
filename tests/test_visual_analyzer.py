@@ -17,7 +17,13 @@ from detection.visual_analyzer import (
     LogoImageLimitError,
     analyze_logo_crop,
 )
-from detection.visual_catalog import CatalogInstance, CatalogState, VisualBrand, VisualVariant
+from detection.visual_catalog import (
+    CalibrationConfig,
+    CatalogInstance,
+    CatalogState,
+    VisualBrand,
+    VisualVariant,
+)
 
 
 def _image_bytes(
@@ -54,14 +60,26 @@ def _png_with_dimensions(width, height):
     return bytes(data)
 
 
+def _empty_catalog():
+    return CatalogInstance(
+        state=CatalogState.UNAVAILABLE,
+        failure_reason="empty_catalog",
+        mode="hash_only",
+        version="1.0.0-uncalibrated",
+        calibration_status="uncalibrated",
+        brands={},
+    )
+
+
 class TestVisualAnalyzer(unittest.TestCase):
 
     def test_valid_png_with_baseline_empty_catalog_reports_unavailable_empty_catalog(self):
-        record = analyze_logo_crop(
-            _image_bytes(),
-            filename="logo.png",
-            content_type="image/png",
-        )
+        with patch("detection.visual_analyzer.get_catalog", return_value=_empty_catalog()):
+            record = analyze_logo_crop(
+                _image_bytes(),
+                filename="logo.png",
+                content_type="image/png",
+            )
 
         self.assertEqual(record.status, "unavailable")
         self.assertEqual(
@@ -80,11 +98,12 @@ class TestVisualAnalyzer(unittest.TestCase):
         self.assertEqual(len(record.observation["query_dhash"]), 16)
 
     def test_valid_jpeg_is_preprocessed_and_hashed(self):
-        record = analyze_logo_crop(
-            _image_bytes("JPEG"),
-            filename="logo.jpeg",
-            content_type="image/jpeg",
-        )
+        with patch("detection.visual_analyzer.get_catalog", return_value=_empty_catalog()):
+            record = analyze_logo_crop(
+                _image_bytes("JPEG"),
+                filename="logo.jpeg",
+                content_type="image/jpeg",
+            )
 
         self.assertEqual(record.status, "unavailable")
         self.assertEqual(record.observation["decoded_format"], "JPEG")
@@ -332,10 +351,59 @@ class TestVisualAnalyzer(unittest.TestCase):
             "http.client.HTTPSConnection",
             side_effect=AssertionError("HTTPS access"),
         ):
-            record = analyze_logo_crop(_image_bytes())
+            with patch(
+                "detection.visual_analyzer.get_catalog",
+                return_value=_empty_catalog(),
+            ):
+                record = analyze_logo_crop(_image_bytes())
 
         self.assertEqual(record.status, "unavailable")
         record.to_json()
+
+    def test_calibrated_catalog_produces_explicit_match_verdict(self):
+        variant = VisualVariant(
+            variant_id="test_icon",
+            phash_64="aaaaaaaaaaaaaaaa",
+            dhash_64="bbbbbbbbbbbbbbbb",
+        )
+        brand = VisualBrand(
+            brand_id="test_brand",
+            brand_name="TestBrand",
+            canonical_domain="testbrand.com",
+            variants=(variant,),
+        )
+        calibration = CalibrationConfig(
+            phash_max_distance=8,
+            dhash_max_distance=8,
+            combined_max_distance=16,
+            min_margin=0,
+            method="local_manual_calibration",
+            notes="Synthetic test calibration.",
+        )
+        catalog = CatalogInstance(
+            state=CatalogState.READY,
+            failure_reason=None,
+            mode="hash_only",
+            version="1.0.0-calibrated",
+            calibration_status="calibrated",
+            brands={"test_brand": brand},
+            calibration=calibration,
+        )
+
+        with patch(
+            "detection.visual_analyzer.compute_image_hashes",
+            return_value=(variant.phash_64, variant.dhash_64),
+        ), patch("detection.visual_analyzer.get_catalog", return_value=catalog):
+            record = analyze_logo_crop(
+                _image_bytes(), filename="logo.png", content_type="image/png"
+            )
+
+        match_result = record.observation["match_result"]
+        self.assertEqual(match_result["status"], "match")
+        self.assertEqual(match_result["verdict"], "match")
+        self.assertEqual(record.observation["candidate_brand"], "TestBrand")
+        self.assertEqual(record.observation["reference_variant"], "test_icon")
+        self.assertIn("calibrated", record.to_json().lower())
 
 
 if __name__ == "__main__":

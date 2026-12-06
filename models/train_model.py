@@ -298,6 +298,8 @@ def train_baseline(
             "trim_whitespace": True,
             "default_scheme": "https",
             "accepted_schemes": ["http", "https"],
+            "canonicalize_root_slash": True,
+            "root_path_length": 0,
             "suspicious_keywords": list(SUSPICIOUS_WORDS)
         },
         "scaler": {
