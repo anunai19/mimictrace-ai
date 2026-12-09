@@ -1,0 +1,22 @@
+# Normalize all text files to LF on checkout and in the working tree.
+* text=auto eol=lf
+
+# Generated files: keep byte-for-byte; never reformat (also in .prettierignore).
+# src/routeTree.gen.ts text=eol=lf
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.bmp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.eot binary
+*.pdf binary
+*.zip binary
+*.joblib binary

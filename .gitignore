@@ -105,14 +105,16 @@ DEVELOPMENT_LOG.md
 MIMICTRACE_MASTER_PROMPT.txt
 PROJECT_PROGRESS.md
 TODO.md
-# Approved MimicTrace runtime model and matching provenance artifact
-!models/phishing_url_model.joblib
-models/training_runs/**/phishing_url_model.joblib
-models/phishing_url_model.original.joblib
-models/*.original.joblib
-models/*.backup.joblib
+# MimicTrace trained model artifacts MUST NEVER be tracked or published.
+# The production model (phishing_url_model.joblib) is supplied privately at
+# deploy time and verified by SHA-256 at runtime. It is deliberately excluded
+# from Git on this public repository.
+*.joblib
 *.original.joblib
 *.backup.joblib
 *.joblib.original
 *.joblib.bak
 *.joblib.bak-*
+models/training_runs/**/*.joblib
+models/*.original.joblib
+models/*.backup.joblib

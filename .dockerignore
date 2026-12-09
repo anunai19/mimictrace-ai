@@ -57,6 +57,7 @@ logs/
 Thumbs.db
 .env
 .env.*
+*.envrc
 !.env.example
 *.key
 *.pem
@@ -74,6 +75,7 @@ service-account*.json
 *.tfvars
 *.tfplan
 .terraform/
+*.joblib
 *.pkl
 *.pickle
 models/phishing_url_model.original.joblib

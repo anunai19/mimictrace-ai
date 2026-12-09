@@ -1,4 +1,5 @@
 import logging
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,6 +28,14 @@ class ModelIntegrityError(ModelUnavailableError):
 
 class ModelPredictionError(Exception):
     pass
+
+
+def _model_path() -> Path:
+    """Return the private backend artifact location without changing its default."""
+    configured_path = os.getenv("MIMICTRACE_MODEL_PATH", "").strip()
+    if not configured_path:
+        return DEFAULT_MODEL_PATH
+    return Path(configured_path).expanduser()
 
 
 @lru_cache(maxsize=1)
@@ -81,7 +90,7 @@ def load_model(model_path=DEFAULT_MODEL_PATH, *, expected_sha256=EXPECTED_MODEL_
 
 
 def predict_url_features(features):
-    artifact = load_model()
+    artifact = load_model(_model_path())
     feature_names = artifact["feature_names"]
     if not isinstance(features, dict) or set(features) != set(feature_names):
         raise ModelPredictionError(
