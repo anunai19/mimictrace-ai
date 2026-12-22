@@ -1,0 +1,28 @@
+# Copy to deploy/Caddyfile only after replacing the environment requirement
+# with a real registered public hostname in GATEWAY_HOST. Caddy obtains and
+# renews HTTPS certificates automatically when DNS points to this host and
+# inbound ports 80/443 are reachable. No domain is invented here.
+
+{$GATEWAY_HOST} {
+    encode zstd gzip
+
+    # Public surface is limited to the Gateway. No backend port is exposed.
+    handle /health {
+        reverse_proxy mimictrace-gateway:8000
+    }
+
+    handle /analyze {
+        reverse_proxy mimictrace-gateway:8000
+    }
+
+    handle {
+        respond 404
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+    }
+}

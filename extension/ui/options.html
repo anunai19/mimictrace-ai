@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MimicTrace AI Options</title>
+  <link rel="stylesheet" href="extension.css">
+</head>
+<body>
+  <main class="panel wide">
+    <h1>MimicTrace AI Options</h1>
+    <p class="stage">Local development or production Gateway configuration</p>
+
+    <label for="backend-origin">Legacy backend origin (analysis uses Gateway)</label>
+    <input id="backend-origin" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:5000">
+
+    <label for="gateway-origin">Gateway origin</label>
+    <input id="gateway-origin" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8000 or https://<real-gateway-domain>">
+
+    <label for="timeout-ms">Request timeout (milliseconds)</label>
+    <input id="timeout-ms" type="number" min="250" max="10000" step="250" value="2500">
+
+    <label class="toggle">
+      <input id="auto-check" type="checkbox" checked>
+      Automatically check URLs when pages open
+    </label>
+
+    <label class="toggle">
+      <input id="warnings" type="checkbox" checked>
+      Show immediate warnings for suspicious and high-risk results only
+    </label>
+    <p class="note">Likely-safe, low-concern, inconclusive, and failed checks stay quiet. Unknown-safety results remain visible with a <code>?</code> badge and in the popup.</p>
+
+    <button id="save-button" type="button">Save settings</button>
+
+    <p id="status" class="status" role="status">Loading settings...</p>
+    <p id="status-detail" class="muted"></p>
+
+    <section class="result">
+      <h2>Protection limits</h2>
+      <p>Gateway origins accept local development at <code>http://127.0.0.1:8000</code> or <code>http://localhost:8000</code>, or an absolute HTTPS production origin. Matching Chrome host permission is required. No wildcard or invented production domain is added.</p>
+      <p>The extension sends only the destination URL to the Gateway, which authenticates with the backend server-side. The extension never handles the backend API key.</p>
+      <p>The legacy backend-origin setting does not override Gateway routing. Analysis always uses <code>&lt;gatewayOrigin&gt;/analyze</code>.</p>
+      <p>The extension observes tab URLs and redirects a detected warning tab to its protection page. It cannot block a navigation before the request starts without broad blocking permissions.</p>
+      <p>Gateway paths, queries, fragments, credentials, insecure remote HTTP, local production hosts, and other local HTTP ports are rejected.</p>
+    </section>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MimicTrace AI Checker</title>
+  <link rel="stylesheet" href="extension.css">
+</head>
+<body>
+  <main class="panel">
+    <h1>MimicTrace AI</h1>
+    <p class="stage">Browser protection - manual and automatic checks</p>
+
+    <label for="url-input">URL to check</label>
+    <input id="url-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/login">
+
+    <button id="check-button" type="button">Check URL</button>
+    <button id="review-auto-button" type="button" class="secondary">Review latest automatic check</button>
+
+    <p id="backend-origin" class="muted">Backend: loading...</p>
+    <p id="status" class="status" role="status">Ready.</p>
+    <p id="status-detail" class="muted"></p>
+
+    <section class="result" aria-labelledby="result-heading">
+      <h2 id="result-heading">Assessment</h2>
+      <dl>
+        <dt>Normalized URL</dt>
+        <dd id="normalized-url" class="wrap">&mdash;</dd>
+        <dt>Hostname</dt>
+        <dd id="hostname" class="wrap">&mdash;</dd>
+        <dt>Verdict</dt>
+        <dd id="verdict">&mdash;</dd>
+        <dt>Risk level</dt>
+        <dd id="risk-level">&mdash;</dd>
+        <dt>Risk score</dt>
+        <dd id="risk-score">&mdash;</dd>
+        <dt>Assessment state</dt>
+        <dd id="assessment-state">&mdash;</dd>
+        <dt>Evidence sufficiency</dt>
+        <dd id="evidence-sufficiency">&mdash;</dd>
+      </dl>
+
+      <h3>Verdict reason</h3>
+      <p id="verdict-reason" class="wrap">&mdash;</p>
+
+      <h3>Contributing indicators</h3>
+      <ul id="contributing-indicators"></ul>
+
+      <h3>Negative indicators</h3>
+      <ul id="negative-indicators"></ul>
+
+      <h3>Recommended actions</h3>
+      <ul id="recommended-actions"></ul>
+
+      <h3>Limitations</h3>
+      <ul id="limitations"></ul>
+    </section>
+
+    <p class="note">Automatic checks run when pages open. A warning redirects the tab to a protection page as soon as the URL is observed; true pre-navigation blocking is not available with the requested narrow permissions. A failed or inconclusive check is never a safety confirmation.</p>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

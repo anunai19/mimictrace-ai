@@ -1,0 +1,29 @@
+# Render Free backend. The protected artifact is injected at runtime by Render
+# as /etc/secrets/phishing_url_model.joblib; it is NOT read from Git or baked in.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MIMICTRACE_ENV=production \
+    MIMICTRACE_MODEL_PATH=/etc/secrets/phishing_url_model.joblib
+
+WORKDIR /app
+
+COPY requirements.txt requirements-prod.txt ./
+RUN pip install --no-cache-dir -r requirements-prod.txt
+
+COPY gunicorn.conf.py wsgi.py run.py ./
+COPY app ./app
+COPY detection ./detection
+COPY intelligence ./intelligence
+COPY tools ./tools
+
+# Only model code, not model artifacts, comes from the checked-out repository.
+COPY models/__init__.py models/model_utils.py models/predict_model.py ./models/
+COPY deploy/render_start.sh /app/render_start.sh
+RUN mkdir -p /app/models \
+    && chmod +x /app/render_start.sh
+
+# No EXPOSE port is required by Render; render_start.sh binds to $PORT.
+# No API key, Redis URL, secret file content, or model artifact is set here.
+CMD ["/bin/sh", "/app/render_start.sh"]

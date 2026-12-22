@@ -1,0 +1,97 @@
+# Production-ready, provider-neutral Compose blueprint. No account, domain,
+# secret, public URL, or running deployment is implied. Build images in a
+# trusted environment. The verified model is packaged by the root Dockerfile;
+# it is never copied into the Chrome extension or a public frontend asset.
+
+name: mimictrace-production
+
+services:
+  mimictrace-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - mimictrace-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    # No host ports. Only backend and Gateway on this private network connect.
+
+  mimictrace-backend:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      MIMICTRACE_ENV: production
+      MIMICTRACE_API_KEY: ${MIMICTRACE_API_KEY:?Set MIMICTRACE_API_KEY in a private environment or secret manager}
+      MIMICTRACE_RATE_LIMIT_PER_MINUTE: ${MIMICTRACE_RATE_LIMIT_PER_MINUTE:-60}
+      MIMICTRACE_RATE_LIMIT_BACKEND: redis://mimictrace-redis:6379/0
+      # Empty means no cross-origin browser grants. Chrome extension calls
+      # Gateway, and Gateway calls this backend server-side.
+      MIMICTRACE_CORS_ORIGINS: ${MIMICTRACE_CORS_ORIGINS:-}
+      MIMICTRACE_TRUSTED_PROXIES: "0"
+      MIMICTRACE_MODEL_PATH: /app/models/phishing_url_model.joblib
+      GUNICORN_BIND: 0.0.0.0:5000
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      mimictrace-redis:
+        condition: service_healthy
+    # Backend stays private. Its Dockerfile HEALTHCHECK checks GET /health.
+    # No host ports and no writable model mount. Container scratch space may
+    # exist but is not required for persistent application data.
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  mimictrace-gateway:
+    build:
+      context: ../gateway
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      GATEWAY_ENV: production
+      MIMICTRACE_BACKEND_URL: http://mimictrace-backend:5000
+      MIMICTRACE_API_KEY: ${MIMICTRACE_API_KEY:?Set MIMICTRACE_API_KEY in a private environment or secret manager}
+      MIMICTRACE_GATEWAY_RATE_LIMIT_PER_MINUTE: ${MIMICTRACE_GATEWAY_RATE_LIMIT_PER_MINUTE:-30}
+      MIMICTRACE_GATEWAY_RATE_LIMIT_BACKEND: redis://mimictrace-redis:6379/1
+      # Verified hop count only. See docs/PRODUCTION_DEPLOYMENT.md.
+      MIMICTRACE_TRUSTED_PROXIES: ${MIMICTRACE_TRUSTED_PROXIES:-0}
+      GATEWAY_GUNICORN_BIND: 0.0.0.0:8000
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      mimictrace-backend:
+        condition: service_healthy
+      mimictrace-redis:
+        condition: service_healthy
+    # Gateway's Dockerfile HEALTHCHECK checks GET /health.
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  mimictrace-caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      GATEWAY_HOST: ${GATEWAY_HOST:?Set GATEWAY_HOST to the real public HTTPS hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - mimictrace-caddy-data:/data
+      - mimictrace-caddy-config:/config
+    depends_on:
+      mimictrace-gateway:
+        condition: service_healthy
+
+volumes:
+  mimictrace-redis-data:
+  mimictrace-caddy-data:
+  mimictrace-caddy-config:

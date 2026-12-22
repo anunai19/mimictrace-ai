@@ -1,0 +1,87 @@
+# Render Free blueprint for the existing repository; nothing here is deployed.
+# Connect the existing repo; do not create a new repository.
+# Upload models/phishing_url_model.joblib byte-for-byte as a Render SECRET FILE
+# named phishing_url_model.joblib. Never commit or expose model bytes.
+# Set MIMICTRACE_API_KEY on BOTH web services with the same server-side secret.
+# Required model SHA-256: F498A0D2144F27A31F5F7CD8D91BD912B60ABE1A2950169C80C0975A25434371
+
+services:
+  - type: web
+    name: mimictrace-ai-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/Dockerfile.render
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: MIMICTRACE_ENV
+        value: production
+      - key: MIMICTRACE_API_KEY
+        sync: false
+      - key: MIMICTRACE_MODEL_PATH
+        value: /etc/secrets/phishing_url_model.joblib
+      - key: MIMICTRACE_RATE_LIMIT_PER_MINUTE
+        value: "30"
+      - key: MIMICTRACE_RATE_LIMIT_BACKEND
+        fromService:
+          name: mimictrace-redis
+          type: keyvalue
+          property: connectionString
+      - key: MIMICTRACE_CORS_ORIGINS
+        value: ""
+      # Keep disabled until actual Render proxy hop count + header handling are verified.
+      - key: MIMICTRACE_TRUSTED_PROXIES
+        value: "0"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: GUNICORN_TIMEOUT
+        value: "60"
+      - key: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+
+  - type: web
+    name: mimictrace-ai-gateway
+    runtime: docker
+    plan: free
+    dockerfilePath: ./gateway/Dockerfile
+    dockerContext: ./gateway
+    healthCheckPath: /health
+    dockerCommand: /bin/sh -c 'exec gunicorn --config gunicorn.conf.py app:app --bind 0.0.0.0:${PORT:-10000}'
+    envVars:
+      - key: GATEWAY_ENV
+        value: production
+      - key: MIMICTRACE_API_KEY
+        sync: false
+      - key: MIMICTRACE_BACKEND_URL
+        fromService:
+          name: mimictrace-ai-backend
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: MIMICTRACE_GATEWAY_RATE_LIMIT_PER_MINUTE
+        value: "30"
+      - key: MIMICTRACE_GATEWAY_RATE_LIMIT_BACKEND
+        fromService:
+          name: mimictrace-redis
+          type: keyvalue
+          property: connectionString
+      # Keep disabled until actual Render proxy hop count + header handling are verified.
+      - key: MIMICTRACE_TRUSTED_PROXIES
+        value: "0"
+      - key: GATEWAY_WEB_CONCURRENCY
+        value: "1"
+      - key: GATEWAY_GUNICORN_TIMEOUT
+        value: "60"
+      - key: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+
+  - type: keyvalue
+    name: mimictrace-redis
+    plan: free
+    region: oregon
+    ipAllowList: [] # Private connections only; no public Redis exposure.
+    maxmemoryPolicy: noeviction
+    persistenceMode: "off" # Render Free cannot persist Key Value state.

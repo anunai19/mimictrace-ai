@@ -1,0 +1,25 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+tests/
+reports/
+docs/
+extension/
+datasets/
+*.zip
+*.bak
+*.joblib
+*.pkl
+*.pickle
+models/*
+!models/__init__.py
+!models/model_utils.py
+!models/predict_model.py
+# The verified runtime artifact is intentionally packaged; no other model
+# artifacts, training runs, caches, or originals are needed in production.
+!models/phishing_url_model.joblib
+.env
+.env.*

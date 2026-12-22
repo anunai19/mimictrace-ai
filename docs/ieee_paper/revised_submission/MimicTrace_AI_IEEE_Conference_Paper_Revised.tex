@@ -1,0 +1,499 @@
+% MimicTrace AI — Revised IEEE Conference Paper (LaTeX source)
+% Corrected to match the current implementation and Lovable-connected frontend.
+% Source of truth: local backend routes, detection modules, intelligence modules,
+% models, browser extension, and the current Lovable frontend at
+% docs/ieee_paper/../frontend (consolidated Lovable frontend).
+%
+% Compile with pdfLaTeX and the IEEEtran class.
+% Figures are TikZ vector diagrams; frontend screenshots are placeholders
+% pending capture from the running application.
+
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, shapes, positioning, fit, backgrounds, calc}
+
+\newcommand{\nl}{\newline}
+
+\title{MimicTrace AI: An Evidence-Aware Multi-Stage Framework for Phishing Detection and Risk Assessment}
+
+\author{
+\IEEEauthorblockN{Anunai Singh Suman}
+\IEEEauthorblockA{\textit{Department of Information Science and Engineering} \\
+\textit{Dayananda Sagar Academy of Technology and Management}\\
+Bengaluru, Karnataka, India\\
+\textit{\% TODO(author): insert contact e-mail address before submission.}
+}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Phishing and website impersonation attacks combine deceptive domains, copied branding, misleading page content, and social engineering, so a single detection signal is often insufficient. This paper presents MimicTrace AI, a research-oriented web application and browser extension that combines URL analysis, an optional local machine-learning prediction, static HTML inspection, DNS and domain intelligence, TLS certificate assessment, brand-impersonation evidence, relationship-graph signals, and explainable evidence fusion. The system provides three analysis interfaces through a Flask backend: Standard (\texttt{/api/analyze}), Lite (\texttt{/api/analyze/lite}), and Deeper (\texttt{/api/analyze/deeper}). The Lite interface is used by a Manifest V3 browser extension. A corrected ten-feature URL pipeline is retained as the research baseline. Domain-grouped evaluation on the UCI PhiUSIIL archive reports a corrected phishing F1 of $0.942431 \pm 0.000583$ and exposes a substantial false-positive and false-negative trade-off relative to the shortcut-based pipeline. These are in-dataset diagnostic results, not independent real-world validation. Experiment A, which investigates incremental hostname-structure features, remains blocked pending supervisor approval and unresolved threshold, false-positive-budget, and fold-consistency decisions. The paper therefore documents implemented components and verified evidence while clearly separating proposed research from completed evaluation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+phishing detection, website impersonation, evidence fusion, URL analysis, machine learning, browser extension, cybersecurity
+\end{IEEEkeywords}
+
+\section{Introduction}
+Phishing remains a practical security problem because attackers can reproduce familiar visual cues, register look-alike domains, and route victims to credential-collection pages. Browser users rarely inspect DNS records, certificate metadata, or hostname structure before entering credentials. Automated detection systems therefore need to combine complementary evidence while avoiding overconfident verdicts.
+
+MimicTrace AI is an academic research and demonstration system for website impersonation and phishing assessment. It is designed for local investigation rather than production security service operation. The repository documentation explicitly describes the application as a local research and demonstration tool and states that it is not production-ready or independently validated for real-world security operations.
+
+The system's research direction is to improve phishing detection while tightly controlling false positives. That direction is reflected in its architecture: URL features and a local model provide a fast first assessment, while deeper analysis may collect HTML, DNS, domain, TLS, brand, visual, and relationship evidence. Evidence fusion then produces a heuristic risk score, a risk band, an explainable verdict, and recommended actions.
+
+This paper makes four contributions. First, it documents an implemented multi-signal architecture with explicit evidence availability states. Second, it describes a corrected URL-feature pipeline and a dataset artifact discovered in the PhiUSIIL archive. Third, it presents the verified in-dataset evaluation without claiming generalization. Fourth, it records the current research gate state, including the fact that Experiment A is not ready and no confirmatory result exists.
+
+\section{Problem Statement and Motivation}
+Single-signal detectors are fragile. URL-only classifiers can learn dataset-specific lexical shortcuts. Brand-logo matching can produce false positives when legitimate pages use similar colors or layout. TLS certificates only indicate certificate state, not legitimacy. DNS records and domain age are useful but indirect. A risk assessment system must therefore express uncertainty and avoid treating unavailable evidence as clean evidence.
+
+False positives are a central constraint. A legitimate website incorrectly flagged as suspicious may erode user trust or create unnecessary review burden. Conversely, false negatives can expose users to credential theft. MimicTrace AI addresses this tension by using a heuristic fusion process with source-status tracking, group caps, and explicit limitations, rather than a single opaque model output.
+
+The project is intentionally scoped as research and demonstration. This scope does not remove the need for rigorous evaluation, but it changes the interpretation of the evidence: in-dataset diagnostics are appropriate, while production workload, deployment cost, and real-world prevalence assumptions are not treated as available facts.
+
+\section{Related Work}
+\subsection{Dataset-Driven URL Classification}
+The UCI PhiUSIIL Phishing URL Dataset provides a large labelled corpus for URL-based phishing research~\cite{uci_phiusiil}. Classical machine-learning pipelines built from lexical URL features remain a useful baseline because they are reproducible and interpretable~\cite{scikitlearn}. MimicTrace AI uses such a baseline, but it treats the model output as advisory evidence rather than a final verdict.
+
+\subsection{Web and Browser Integration}
+Flask provides a lightweight Python web application layer suitable for local research tools~\cite{flask}. Chrome's Manifest V3 extension model supports local browser integrations through background scripts and restricted origins~\cite{chrome_mv3}. MimicTrace AI uses these capabilities to connect a browser extension to a local backend without granting broad target-site permissions.
+
+\subsection{Threat Feeds and Supporting Evidence}
+Community phishing feeds such as PhishTank~\cite{phishtank} and OpenPhish~\cite{openphish} can provide time-stamped positive reports. They are not, by themselves, proof that an unlisted URL is legitimate. MimicTrace AI therefore does not use feed absence as a benign label. Static HTML parsing, DNS lookup, and TLS certificate inspection can add context, but each source has limitations and must be represented with an explicit availability status~\cite{dnspython,requests}.
+
+\section{System Architecture}
+Figure~\ref{fig:architecture} shows the overall architecture. A user submits a URL through the web dashboard or a browser extension. The Flask backend exposes three POST interfaces: \texttt{/api/analyze}, \texttt{/api/analyze/lite}, and \texttt{/api/analyze/deeper}. The Standard endpoint performs URL normalization and ten-feature extraction with an optional local model prediction; it does not perform evidence fusion and returns no overall verdict. The Lite endpoint adds local brand evidence and evidence fusion, but collects no target-site network evidence. Only the Deeper endpoint collects target-site network evidence (HTML, DNS, domain, TLS, brand, visual, relationship) and fuses it into a risk assessment.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    scale=0.72,
+    node distance=1.1cm and 1.4cm,
+    every node/.style={font=\scriptsize},
+    user/.style={rectangle, draw, fill=black!10, rounded corners, minimum width=2.0cm, minimum height=0.7cm, align=center},
+    frontend/.style={rectangle, draw, fill=blue!10, rounded corners, minimum width=2.0cm, minimum height=0.7cm, align=center},
+    api/.style={rectangle, draw, fill=green!10, rounded corners, minimum width=2.2cm, minimum height=0.7cm, align=center},
+    endpoint/.style={rectangle, draw, fill=yellow!15, rounded corners, minimum width=2.4cm, minimum height=0.65cm, align=center, font=\scriptsize},
+    component/.style={rectangle, draw, fill=orange!12, rounded corners, minimum width=2.2cm, minimum height=0.65cm, align=center, font=\scriptsize},
+    output/.style={rectangle, draw, fill=purple!8, rounded corners, minimum width=2.2cm, minimum height=0.65cm, align=center, font=\scriptsize},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick, shorten >=1pt, shorten <=1pt}
+]
+
+% User layer
+\node[user] (user) {User / Browser};
+\node[frontend, below=of user] (fe) {Lovable React / TanStack\nl Frontend or\nl Manifest V3 Extension};
+
+% API layer
+\node[api, right=of fe] (api) {Flask API\nl Port 5000 (localhost)};
+
+% Endpoints
+\node[endpoint, below=0.6cm of api] (std) {\texttt{/api/analyze}\nl Standard: features + optional ML\nl No fusion, no verdict};
+\node[endpoint, below=0.2cm of std] (lite) {\texttt{/api/analyze/lite}\nl Lite: features + ML + brand\nl + fusion; no target-site\nl network evidence};
+\node[endpoint, below=0.2cm of lite] (deep) {\texttt{/api/analyze/deeper}\nl Deeper: full evidence + fusion};
+
+% Evidence components (only deeper)
+\node[component, right=2.2cm of deep] (html) {HTML static\nl inspection};
+\node[component, below=0.35cm of html] (dns) {DNS / domain};
+\node[component, below=0.35cm of dns] (tls) {TLS certificate};
+\node[component, below=0.35cm of tls] (brand) {Brand / visual\nl / relationship};
+
+% Fusion
+\node[component, right=2.4cm of lite] (fusion) {Evidence fusion\nl heuristic risk score\nl clamped 0--100};
+
+% Output
+\node[output, right=of fusion] (result) {Risk band,\nl verdict,\nl explanation,\nl recommended actions};
+
+% Arrows
+\draw[arrow] (user) -- (fe);
+\draw[arrow] (fe) -- (api);
+\draw[arrow] (api) -- (std);
+\draw[arrow] (api) -- (lite);
+\draw[arrow] (api) -- (deep);
+\draw[arrow] (deep) -- (html);
+\draw[arrow] (html) -- (dns);
+\draw[arrow] (dns) -- (tls);
+\draw[arrow] (tls) -- (brand);
+\draw[arrow] (brand) -- (fusion);
+\draw[arrow] (lite) -- (fusion);
+\draw[arrow] (fusion) -- (result);
+
+\draw[dashed, thick, gray] ($(deep.north west)+(-0.4,0.4)$) rectangle ($(brand.south east)+(0.4,-0.4)$);
+\node[above=0.05cm of deep, font=\tiny\itshape, text=gray] at ($(deep.north)+(0,0.3)$) {Target-site network evidence: Deeper only};
+
+\end{tikzpicture}
+}
+\caption{Overall MimicTrace AI architecture. The Standard endpoint performs feature extraction and optional ML prediction only; the Lite endpoint adds local brand evidence and fusion without target-site network contact; only the Deeper endpoint collects target-site network evidence.}
+\label{fig:architecture}
+\end{figure}
+
+Table~\ref{tab:api} summarizes the API surface and evidence scope.
+
+\begin{table}[t]
+\centering
+\caption{API surface and evidence scope}
+\label{tab:api}
+\begin{tabular}{|p{1.30in}|p{2.10in}|}
+\hline
+\textbf{Endpoint} & \textbf{Evidence scope} \\
+\hline
+\texttt{/api/analyze} & URL normalization, ten lexical features, optional local ML prediction. No evidence fusion; no overall verdict. \\
+\hline
+\texttt{/api/analyze/lite} & URL features, optional ML prediction, local brand evidence, and evidence fusion. No target-site network evidence. Used by the browser extension. \\
+\hline
+\texttt{/api/analyze/deeper} & Full evidence collection and fusion: HTML, DNS, domain, TLS, brand, visual, and relationships where available. \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Methodology}
+\subsection{URL Analysis and Machine-Learning Baseline}
+URL analysis extracts ten features: URL length, hostname length, path length, dot count, hyphen count, at-symbol count, digit count, HTTPS usage, IP-host usage, and suspicious keyword count. The suspicious keyword list includes terms such as \texttt{login}, \texttt{verify}, \texttt{account}, \texttt{secure}, \texttt{update}, \texttt{password}, \texttt{signin}, and \texttt{banking}. An empty root path and a single trailing slash are both mapped to \texttt{path\_length = 0}.
+
+The machine-learning artifact is a \texttt{StandardScaler} followed by a logistic regression classifier with balanced class weighting. The fixed decision rule is equivalent to a threshold of 0.5. Model labels are \texttt{0 = legitimate} and \texttt{1 = phishing}. The SHA-256 checksum of the model artifact is verified before deserialization; loading fails closed if the artifact hash does not match or the schema is invalid. Optional private model loading is supported through the \texttt{MIMICTRACE\_MODEL\_PATH} environment variable. When the model is unavailable, prediction degrades gracefully to an ``unavailable'' status.
+
+A machine-learning prediction is an input to the overall assessment. It is not automatically the final website verdict.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    scale=0.75,
+    node distance=0.9cm and 1.3cm,
+    every node/.style={font=\scriptsize},
+    proc/.style={rectangle, draw, fill=black!8, rounded corners, minimum width=2.4cm, minimum height=0.7cm, align=center},
+    data/.style={rectangle, draw, fill=blue!8, rounded corners, minimum width=2.4cm, minimum height=0.7cm, align=center},
+    ml/.style={rectangle, draw, fill=green!10, rounded corners, minimum width=2.4cm, minimum height=0.7cm, align=center},
+    output/.style={rectangle, draw, fill=orange!10, rounded corners, minimum width=2.4cm, minimum height=0.7cm, align=center},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick}
+]
+
+\node[proc] (input) {URL input\nl validation \& normalization};
+\node[data, right=of input] (features) {Ten lexical features\nl computed};
+\node[ml, right=of features] (model) {StandardScaler +\nl logistic regression\nl Model: SHA-256 verified};
+\node[output, right=of model] (pred) {ML prediction:\nl 0 = legitimate,\nl 1 = phishing\nl Threshold 0.5};
+\node[output, below=1.2cm of pred] (verdict) {Advisory evidence only,\nl not a final verdict};
+
+\draw[arrow] (input) -- (features);
+\draw[arrow] (features) -- (model);
+\draw[arrow] (model) -- (pred);
+\draw[arrow] (pred) -- (verdict);
+
+\draw[dashed, thick, gray] ($(model.north west)+(-0.4,0.3)$) rectangle ($(pred.south east)+(0.4,-0.3)$);
+\node[above=0.05cm of model, font=\tiny\itshape, text=gray] at ($(model.north)+(0,0.2)$) {Optional; unavailable $\rightarrow$ graceful degradation};
+
+\end{tikzpicture}
+}
+\caption{URL-feature and machine-learning workflow. The corrected ten-feature schema is preserved; Experiment A hostname features remain unexecuted.}
+\label{fig:urlml}
+\end{figure}
+
+\subsection{Evidence Collection}
+HTML analysis is static: the system does not execute scripts or evaluate styles. The fetcher restricts retrieval to HTTPS/443, validates destinations, pins the verified address, bounds body size and tag events, and enforces a ten-second deadline. HTML parsing uses the native Python \texttt{html.parser} (\texttt{HTMLParser}); BeautifulSoup is not used. DNS analysis queries A, AAAA, MX, NS, and TXT records under a bounded deadline and redacts TXT values. Domain intelligence exposes only allowlisted registration fields such as creation date, expiration date, and registrar. TLS analysis uses certificate subject alternative names and validity dates, and treats verification failure as evidence rather than ignoring it.
+
+Brand analysis compares hostnames against a small local catalog containing Google, Microsoft, Apple, Amazon, and PayPal. Catalog entries are not independently verified, and resemblance does not establish affiliation.
+
+The visual reference catalog is asset-backed and calibrated (version \texttt{1.0.0-calibrated}). It covers a single own-brand, MimicTrace AI (canonical domain \texttt{mimictrace.ai}), with three generated mark variants. It is not a third-party brand-recognition tool. Visual matching code exists, but visual evidence supports impersonation verdicts only for the configured own-brand mark under local calibration; it is not validated for third-party brands and must not be portrayed as an operational, validated visual-analysis feature for arbitrary websites.
+
+\subsection{Evidence Fusion and Risk Classification}
+Figure~\ref{fig:fusion} summarizes evidence fusion. Evidence records carry statuses such as observed, unavailable, error, and not run. Unavailable or failed evidence is not interpreted as clean evidence. The fusion engine extracts positive and negative signals, de-duplicates them, applies group caps, computes a clamped score from 0 to 100, estimates evidence sufficiency, and derives a verdict.
+
+Conceptually, the heuristic score is represented as
+\begin{equation}
+R = \mathrm{clamp}\left(\sum_i w_i^{+} - \sum_j w_j^{-},\ 0,\ 100\right),
+\end{equation}
+where indicator weights are grouped and capped before summation. Positive signals include brand impersonation matches, HTML anomalies, URL-structure indicators, ML phishing predictions, young domains, TLS failures, and graph/visual resemblance. Negative signals include verified TLS, established domains, HTTPS usage, and ML legitimate predictions. The score is heuristic signal strength. It is not a probability. It is not a confidence percentage. The final verdict depends on available evidence, evidence sufficiency, and implemented decision rules.
+
+Risk bands are Low (0--24), Moderate (25--49), High (50--74), and Critical (75--100). Verdicts include \texttt{likely\_safe}, \texttt{low\_concern}, \texttt{inconclusive}, \texttt{suspicious}, and \texttt{high\_risk}. The logic prevents a reassuring \texttt{likely\_safe} verdict when HTML evidence is absent.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    scale=0.72,
+    node distance=1.0cm and 1.4cm,
+    every node/.style={font=\scriptsize},
+    source/.style={rectangle, draw, fill=black!8, rounded corners, minimum width=2.2cm, minimum height=0.65cm, align=center},
+    signal/.style={rectangle, draw, fill=blue!8, rounded corners, minimum width=2.4cm, minimum height=0.65cm, align=center},
+    calc/.style={rectangle, draw, fill=green!10, rounded corners, minimum width=2.8cm, minimum height=0.75cm, align=center},
+    output/.style={rectangle, draw, fill=orange!10, rounded corners, minimum width=2.4cm, minimum height=0.65cm, align=center},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick}
+]
+
+\node[source] (brand) {Brand\nl impersonation};
+\node[source, below=0.35cm of brand] (html) {HTML\nl static inspection};
+\node[source, below=0.35cm of html] (url) {URL\nl features};
+\node[source, below=0.35cm of url] (ml) {ML\nl prediction};
+\node[source, below=0.35cm of ml] (dom) {Domain\nl age};
+\node[source, below=0.35cm of dom] (tls) {TLS\nl certificate};
+
+\node[signal, right=2.2cm of brand] (pos) {Positive signals\nl group-capped};
+\node[signal, right=2.2cm of tls] (neg) {Negative signals\nl group-capped};
+
+\node[calc, right=3.2cm of pos] (score) {$R = \mathrm{clamp}(\sum w^+ - \sum w^-, 0, 100)$\nl Heuristic score, not a probability};
+
+\node[output, right=of score] (bands) {Risk bands:\nl Low / Moderate / High / Critical};
+\node[output, below=0.3cm of bands] (verdicts) {Verdicts:\nl likely\_safe / low\_concern /\nl suspicious / high\_risk /\nl inconclusive};
+
+\draw[arrow] (brand) -- (pos);
+\draw[arrow] (html) -- (pos);
+\draw[arrow] (url) -- (pos);
+\draw[arrow] (ml) -- (pos);
+\draw[arrow] (dom) -- (pos);
+\draw[arrow] (tls) -- (pos);
+\draw[arrow] (tls) -- (neg);
+\draw[arrow] (dom) -- (neg);
+\draw[arrow] (url) -- (neg);
+\draw[arrow] (ml) -- (neg);
+\draw[arrow] (pos) -- (score);
+\draw[arrow] (neg) -- (score);
+\draw[arrow] (score) -- (bands);
+\draw[arrow] (score) -- (verdicts);
+
+\node[below=0.1cm of score, font=\tiny\itshape, text=gray] {ML prediction is one signal among many; it does not determine the final verdict alone.};
+
+\end{tikzpicture}
+}
+\caption{Evidence fusion and risk assessment. Available evidence contributes positive and negative signals; group caps and clamping produce a heuristic 0--100 score. ML prediction is one input, not the final verdict.}
+\label{fig:fusion}
+\end{figure}
+
+\subsection{Browser Extension Workflow}
+The Manifest V3 extension is restricted to local backend origins on port 5000 (\texttt{http://127.0.0.1:5000/*} and \texttt{http://localhost:5000/*}). It calls \texttt{/api/analyze/lite} after page navigation, stores per-tab results, and shows warnings only for \texttt{suspicious} or \texttt{high\_risk} assessments with \texttt{high} or \texttt{critical} risk levels. Safe and low-concern results remain quiet. Inconclusive and failed results are treated as safety-unknown states. The extension operates after navigation rather than blocking navigation beforehand. It is not yet verified against a remote online backend. Figure~\ref{fig:extension} shows this interaction.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    scale=0.75,
+    node distance=1.0cm and 1.5cm,
+    every node/.style={font=\scriptsize},
+    actor/.style={rectangle, draw, fill=black!8, rounded corners, minimum width=2.2cm, minimum height=0.65cm, align=center},
+    comp/.style={rectangle, draw, fill=blue!8, rounded corners, minimum width=2.4cm, minimum height=0.65cm, align=center},
+    api/.style={rectangle, draw, fill=green!10, rounded corners, minimum width=2.4cm, minimum height=0.65cm, align=center},
+    output/.style={rectangle, draw, fill=orange!10, rounded corners, minimum width=2.4cm, minimum height=0.65cm, align=center},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick}
+]
+
+\node[actor] (user) {User navigates\nl to a URL};
+\node[comp, right=of user] (ext) {Manifest V3 extension\nl background service worker};
+\node[api, right=of ext] (backend) {Flask backend\nl Port 5000 (localhost)};
+\node[output, below=1.2cm of backend] (warn) {Warning / interstitial\nl for suspicious or\nl high-risk results};
+
+\draw[arrow] (user) -- (ext);
+\draw[arrow] (ext) -- node[above, font=\tiny] {POST \texttt{/api/analyze/lite}} (backend);
+\draw[arrow] (backend) -- node[right, font=\tiny] {Risk assessment\nl verdict + score} (ext);
+\draw[arrow, dashed] (ext) -- node[right, font=\tiny] {Badge ``!'' / ``?''\nl Notification\l Interstitial} (warn);
+
+\draw[dashed, thick, gray] ($(ext.north west)+(-0.4,0.3)$) rectangle ($(ext.south east)+(0.4,-0.3)$);
+\node[above=0.05cm of ext, font=\tiny\itshape, text=gray] at ($(ext.north)+(0,0.2)$) {Restricted to localhost:5000\nl Warns after navigation, not before};
+
+\end{tikzpicture}
+}
+\caption{Browser extension and backend interaction. The extension calls \texttt{/api/analyze/lite} after navigation and warns only for suspicious or high-risk assessments. It does not provide pre-navigation blocking.}
+\label{fig:extension}
+\end{figure}
+
+\section{Implementation}
+The backend is implemented in Python with Flask. Supporting libraries include NumPy, pandas, scikit-learn, joblib, Requests, dnspython, python-whois, tldextract, certifi, and Pillow. Static HTML parsing uses the native Python \texttt{html.parser} (\texttt{HTMLParser}); BeautifulSoup is not used. NetworkX is not used. The extension is implemented as a Manifest V3 Chrome extension with popup, background, options, interstitial, and shared protocol components.
+
+The promoted model artifact and original backup are preserved with SHA-256 hashes in the local repository. The promoted model hash is \seqsplit{\ttfamily f498a0d2144f27a31f5f7cd8d91bd912b60abe1a2950169c80c0975a25434371}; the original model hash is \seqsplit{\ttfamily 80b646b4ae1b90ee2a80d0214d2a175a05b0e75562ff1fd85d26ae32cd4fee3e}. The dataset archive hash is \seqsplit{\ttfamily 0a639fd03aea6308c5b1c10c92aa23c2ce1505447a9137271865cd0badc9a59a}.
+
+Table~\ref{tab:status} distinguishes implemented components from components that are present but not usable as validated evidence.
+
+\begin{table}[t]
+\centering
+\caption{Component implementation status}
+\label{tab:status}
+\begin{tabular}{|p{1.55in}|p{1.7in}|}
+\hline
+\textbf{Component} & \textbf{Verified status} \\
+\hline
+URL analysis and ten-feature model & Implemented and used as corrected baseline \\
+\hline
+Static HTML inspection & Implemented with size, event, network, and destination controls \\
+\hline
+DNS / domain intelligence & Implemented with timeouts and field allowlisting \\
+\hline
+TLS certificate analysis & Implemented without verification bypass \\
+\hline
+Brand catalog analysis & Implemented with small local catalog; resemblance is heuristic \\
+\hline
+Visual logo matching & Implemented; calibrated own-brand catalog, no third-party brands \\
+\hline
+Evidence fusion & Implemented with scores, bands, sufficiency, and explanations \\
+\hline
+Browser extension & Implemented; five checks reported human-verified, four not human-tested \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Dataset and Evaluation Methodology}
+\subsection{Dataset Provenance}
+The local evaluation uses the UCI PhiUSIIL Phishing URL Dataset (dataset 967)~\cite{uci_phiusiil}. The repository provenance records 235,795 raw rows, 425 duplicate URLs removed, and 235,370 retained rows. After deduplication there are 134,850 legitimate and 100,520 phishing URLs, across 220,086 distinct domain groups. The source label mapping was inverted into the model convention: original 0/1 values were mapped to model labels 0 = legitimate and 1 = phishing.
+
+\subsection{Evaluation Design}
+The documented evaluation uses five domain-grouped folds. Each row is predicted out of fold, and the reports record zero exact-URL and zero domain overlap between training and test folds. The corrected and original feature semantics were compared under identical folds. The fixed operating point is threshold 0.5. The standard F1 measure is
+\begin{equation}
+F_1 = \frac{2PR}{P+R},
+\end{equation}
+where $P$ is precision and $R$ is recall for the phishing class.
+
+Experiment A is designed to test whether a frozen family of hostname-structure features provides incremental predictive information beyond the corrected ten-feature baseline under paired, domain-grouped evaluation. Its intended estimand is
+\begin{equation}
+\Delta F_1 = F_1^{\mathrm{candidate}}(0.5) - F_1^{\mathrm{baseline}}(0.5).
+\end{equation}
+No candidate result exists, and the practical margin $\delta_{F1}$ is unresolved.
+
+\section{Results and Discussion}
+Table~\ref{tab:results} reports documented five-fold results. These values are taken from the repository evaluation report and were not re-run for this paper. They are in-dataset diagnostics only.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Documented five-fold out-of-fold results}
+\label{tab:results}
+\begin{tabular}{|p{1.20in}|p{1.10in}|p{1.10in}|}
+\hline
+\textbf{Metric} & \textbf{Corrected pipeline} & \textbf{Original semantics} \\
+\hline
+Accuracy & 0.952386 $\pm$ 0.000470 & 0.992369 $\pm$ 0.000600 \\
+\hline
+Precision & 0.974312 $\pm$ 0.001706 & 0.998032 $\pm$ 0.000266 \\
+\hline
+Recall & 0.912575 $\pm$ 0.001746 & 0.984073 $\pm$ 0.001154 \\
+\hline
+F1 & 0.942431 $\pm$ 0.000583 & 0.991003 $\pm$ 0.000711 \\
+\hline
+Mean FPs / fold & 483.8 $\pm$ 33.670462 & 39.0 $\pm$ 5.244044 \\
+\hline
+Mean FNs / fold & 1757.6 $\pm$ 35.104131 & 320.2 $\pm$ 23.209912 \\
+\hline
+\end{tabular}
+\end{table}
+
+The apparently stronger original-semantics result is not interpreted as a genuine advantage. The repository evaluation found that all 32,722 dataset URLs with a raw root path of exactly \texttt{/} carry the phishing label, while the corrected rule maps both the empty path and the trailing slash to zero path length. Removing this shortcut produced a systematic performance decline and increased false positives and false negatives. Of 8,788 corrected false negatives, 7,582 still had a raw slash path. This is evidence of an artifact within this dataset, not a universal property of phishing URLs.
+
+The pooled corrected confusion matrix was $[[132431, 2419], [8788, 91732]]$, corresponding to 2,419 false positives among 134,850 legitimate URLs. The label ordering is $[0, 1] = [\text{legitimate}, \text{phishing}]$. Row 0 (legitimate) contains 132,431 true negatives and 2,419 false positives. Row 1 (phishing) contains 8,788 false negatives and 91,732 true positives. These counts are diagnostic facts. They are not an approved operational false-positive budget.
+
+The lightweight demonstration path may return the same inconclusive verdict for different URLs because it lacks target-site evidence. This behavior is consistent with the design: when evidence sufficiency is limited, the fusion logic does not claim safety. A stronger contrast between examples requires deeper analysis or pre-recorded evidence with explicit provenance.
+
+\section{Current Lovable Frontend}
+The current Lovable-connected frontend is the consolidated frontend at `frontend/` within this repository. It is a React application built with TanStack Router and Vite, connected to the Flask backend through `src/lib/mimic/api.ts`. It provides five pages:
+
+\begin{itemize}
+\item \textbf{Home} (\texttt{/}): landing page with analysis entry points and technology overview.
+\item \textbf{URL Analyzer} (\texttt{/analyzer}): URL submission form with three analysis modes (Quick/Lite, Standard, Deeper), backend connection status, and optional logo-crop upload for Deeper mode.
+\item \textbf{Analysis Results} (\texttt{/results}): backend-reported verdict, risk score, model prediction, evidence details, recommended actions, and limitations.
+\item \textbf{How It Works} (\texttt{/how-it-works}): three-step workflow and analysis-depth descriptions.
+\item \textbf{About} (\texttt{/about}): project description, technology stack, and responsible-use statement.
+\end{itemize}
+
+Only pages and features that exist in the current frontend are included. The frontend does not perform any scoring or verdict computation; it presents backend-reported evidence and verdicts. Genuine screenshots of these pages are pending capture from the running application; clearly identified placeholders are provided in Figure~\ref{fig:frontend}.
+
+\begin{figure}[t]
+\centering
+\fbox{
+\begin{minipage}{0.9\columnwidth}
+\centering
+\textbf{[SCREENSHOT PLACEHOLDER --- Figure 5: Current Lovable Frontend Workflow]}
+
+\vspace{2mm}
+\textit{Genuine screenshots to be captured from the running application:}
+
+1. Home page (\texttt{/}) --- landing page with ``See Beyond the Surface'' hero and analysis entry points.
+
+2. URL Analyzer page (\texttt{/analyzer}) --- URL submission form, analysis depth selector (Quick / Standard / Deeper), backend connection indicator.
+
+3. Analysis Results page (\texttt{/results}) --- backend-reported verdict, risk score / 100, model prediction, evidence details, recommended actions.
+
+4. How It Works page (\texttt{/how-it-works}) --- three-step workflow and analysis-depth descriptions.
+
+5. About page (\texttt{/about}) --- project description and technology stack.
+
+\vspace{2mm}
+\textit{Simple connecting arrows show the user journey: Home $\rightarrow$ URL Analyzer $\rightarrow$ Analysis Results.}
+
+\textit{No screenshot has been captured yet; this placeholder marks where each genuine screenshot should be inserted.}
+\end{minipage}
+}
+\caption{Current Lovable Frontend Workflow. Placeholder pending genuine screenshot capture from the running application. No UI elements are invented; all pages listed exist in the current frontend source.}
+\label{fig:frontend}
+\end{figure}
+
+\section{Limitations and Threats to Validity}
+The evaluation is confined to one dataset. No independent labelled cohort, temporal external validation, or real-world deployment study exists. Consequently, generalization to current phishing campaigns is not established.
+
+The model outputs are not calibrated probabilities. The fusion score is a heuristic estimate of signal strength and must not be interpreted as risk probability. The visual catalog covers only one own-brand (MimicTrace AI) with three generated variants; it is not a third-party brand-recognition tool. Brand evidence covers only five canonical domains and does not establish ownership or affiliation.
+
+The extension warns after navigation and cannot prevent the browser from initially requesting the page. Five extension checks are reported as human-verified; four remain not human-tested. Automated evidence is not substituted for missing human verification.
+
+Experiment A remains \texttt{NOT READY}. Table~\ref{tab:gates} summarizes unresolved gates. No numeric $\delta_{F1}$, false-positive budget, fold-consistency rule, protocol amendment, supervisor approval, or preregistration exists. Stage 2.7's proposed 4/5-fold and 10\% false-positive criteria were withdrawn and are not approvals.
+
+\begin{table}[t]
+\centering
+\caption{Unresolved research gates}
+\label{tab:gates}
+\begin{tabular}{|p{1.8in}|p{1.45in}|}
+\hline
+\textbf{Gate} & \textbf{Current status} \\
+\hline
+Experiment A & NOT READY \\
+\hline
+Numeric $\delta_{F1}$ at threshold 0.5 & Unset and unapproved \\
+\hline
+False-positive budget & Unresolved \\
+\hline
+Fold-consistency rule & Unresolved; 4/5 withdrawn \\
+\hline
+Supervisor decision & Blank in Stage 2.15 request \\
+\hline
+Preregistration & Not created; stoppage report produced instead \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Future Work}
+The immediate research next step is governance rather than computation. A supervisor decision is required on whether Gate 1 may use a research-only justification for $\delta_{F1}$. If permission is granted, a separate proposed amendment must be prepared and explicitly approved before any preregistration or Experiment A execution. No amendment or numeric margin is proposed here.
+
+Technical future work includes completing the four outstanding human extension checks, defining a persisted evidence-capture schema with timestamps, investigating conditional complementarity among evidence sources, and evaluating on a rights-cleared independent cohort if and when approval and provenance are available. Visual catalog calibration should remain restricted to the own-brand MimicTrace AI mark until a defensible third-party reference set exists.
+
+\section{Conclusion}
+MimicTrace AI is an implemented academic research and demonstration system for explainable multi-signal phishing and impersonation assessment. Its verified contribution is not a production detector or a completed experimental improvement; it is the combination of a corrected URL baseline, security-conscious evidence collection, explicit evidence-status handling, heuristic risk explanation, and local browser-extension integration. The documented five-fold PhiUSIIL results expose a root-slash shortcut and provide a cautious baseline, but they do not establish real-world performance. Experiment A and its associated numeric gates remain unresolved, so no improved F1, approved false-positive budget, or confirmatory result is claimed.
+
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{9}
+
+\bibitem{uci_phiusiil}
+UCI Machine Learning Repository, ``PhiUSIIL Phishing URL Dataset,'' Dataset 967. [Online]. Available: \url{https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset}. [Accessed: Nov. 29, 2026].
+
+\bibitem{scikitlearn}
+F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine Learning in Python,'' \emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{flask}
+Pallets, ``Flask Documentation.'' [Online]. Available: \url{https://flask.palletsprojects.com/}. [Accessed: Nov. 29, 2026].
+
+\bibitem{chrome_mv3}
+Google, ``Chrome Extensions: Manifest V3.'' [Online]. Available: \url{https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3}. [Accessed: Nov. 29, 2026].
+
+\bibitem{dnspython}
+dnspython, ``dnspython: A DNS toolkit for Python.'' [Online]. Available: \url{https://www.dnspython.org/}. [Accessed: Nov. 29, 2026].
+
+\bibitem{requests}
+K. Reitz, ``Requests: HTTP for Humans.'' [Online]. Available: \url{https://requests.readthedocs.io/}. [Accessed: Nov. 29, 2026].
+
+\bibitem{phishtank}
+PhishTank, ``PhishTank: A Community Anti-Phishing Initiative.'' [Online]. Available: \url{https://www.phishtank.com/}. [Accessed: Nov. 29, 2026].
+
+\bibitem{openphish}
+OpenPhish, ``OpenPhish Phishing Intelligence.'' [Online]. Available: \url{https://openphish.com/}. [Accessed: Nov. 29, 2026].
+
+\end{thebibliography}
+
+\end{document}
