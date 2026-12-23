@@ -28,7 +28,7 @@ services:
           type: keyvalue
           property: connectionString
       - key: MIMICTRACE_CORS_ORIGINS
-        value: ""
+        value: "https://mimictrace-url-sleuth.lovable.app"
       # Keep disabled until actual Render proxy hop count + header handling are verified.
       - key: MIMICTRACE_TRUSTED_PROXIES
         value: "0"

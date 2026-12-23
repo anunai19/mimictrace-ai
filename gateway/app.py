@@ -359,6 +359,45 @@ def create_app():
 
     @app.after_request
     def add_security_headers(response):
+        # CORS headers
+        cors_origins = None
+        origin = request.headers.get("Origin")
+        if request.method == "OPTIONS":
+            # Preflight request: return 204 with CORS headers if origin is allowed
+            cors_origins = None  # Will be set below
+        else:
+            cors_origins = None  # Will be set below
+
+        # Read CORS origins from environment
+        raw = os.getenv("MIMICTRACE_CORS_ORIGINS", "").strip()
+        if raw:
+            cors_origins = [o.strip() for o in raw.split(",") if o.strip()]
+
+        if request.method == "OPTIONS":
+            # Preflight request: return 204 with CORS headers if origin is allowed
+            if cors_origins and origin in cors_origins:
+                response.status_code = 204
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+                response.headers["Vary"] = "Origin"
+            else:
+                response.status_code = 204
+                # No CORS headers for disallowed origins
+                response.headers.pop("Access-Control-Allow-Origin", None)
+                response.headers.pop("Access-Control-Allow-Methods", None)
+                response.headers.pop("Access-Control-Allow-Headers", None)
+                response.headers.pop("Vary", None)
+        else:
+            # Regular request: add Access-Control-Allow-Origin only for allowed origins
+            if cors_origins and origin in cors_origins:
+                response.headers.setdefault("Access-Control-Allow-Origin", origin)
+                response.headers["Vary"] = "Origin"
+            else:
+                # Remove any CORS header if origin not allowed
+                response.headers.pop("Access-Control-Allow-Origin", None)
+                response.headers.pop("Vary", None)
+
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -378,6 +417,208 @@ def create_app():
     @app.route("/analyze", methods=["POST"])
     def analyze():
         """Proxy analysis requests to the MimicTrace backend.
+
+        The extension sends { "url": "..." } and the gateway forwards it to
+        the configured backend URL with the server-side API key.
+
+        The gateway NEVER accepts an upstream URL, backend host, backend path,
+        or API key from the extension request. The backend destination is
+        fixed via the MIMICTRACE_BACKEND_URL environment variable.
+        """
+        # Content type check
+        if not request.is_json:
+            return jsonify({
+                "success": False,
+                "error": "Request body must be valid JSON."
+            }), 400
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "error": "Request body must be a JSON object."
+            }), 400
+
+        if "url" not in data:
+            return jsonify({
+                "success": False,
+                "error": "A URL is required."
+            }), 400
+
+        url = data["url"]
+        if not isinstance(url, str):
+            return jsonify({
+                "success": False,
+                "error": "The URL must be a string."
+            }), 400
+
+        if not url.strip():
+            return jsonify({
+                "success": False,
+                "error": "Please enter a URL."
+            }), 400
+
+        # Validate URL scheme and structure
+        is_valid, error_msg = _validate_url(url.strip())
+        if not is_valid:
+            return jsonify({"success": False, "error": error_msg}), 400
+
+        # Rate limiting
+        limit = app.config["RATE_LIMIT_PER_MINUTE"]
+        if limit > 0:
+            client_id = _get_client_ip()
+            redis_client_instance = app.config["REDIS_CLIENT"]
+
+            if redis_client_instance is not None:
+                try:
+                    allowed, retry_after = _check_rate_limit(
+                        redis_client_instance, client_id, limit
+                    )
+                    if not allowed:
+                        return jsonify({
+                            "success": False,
+                            "error": "Too many requests. Try again shortly."
+                        }), 429, {"Retry-After": str(retry_after)}
+                except RedisUnavailableError:
+                    if app.config["IS_PRODUCTION"]:
+                        return jsonify({
+                            "success": False,
+                            "error": "Rate limiting service unavailable."
+                        }), 503
+                    # Development: fail open
+                    pass
+            else:
+                if app.config["IS_PRODUCTION"]:
+                    return jsonify({
+                        "success": False,
+                        "error": "Rate limiting not available."
+                    }), 503
+
+        # Call the backend — never forward the URL as a proxy target.
+        # The backend URL is fixed via MIMICTRACE_BACKEND_URL.
+        try:
+            backend_response = requests.post(
+                f"{app.config['BACKEND_URL']}{LITE_ENDPOINT_PATH}",
+                json={"url": url.strip()},
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "X-API-Key": app.config["API_KEY"],
+                },
+                timeout=(CONNECT_TIMEOUT_SECONDS, REQUEST_TIMEOUT_SECONDS),
+                stream=True,
+            )
+        except requests.exceptions.Timeout:
+            return jsonify({
+                "success": False,
+                "error": "Backend request timed out."
+            }), 504
+        except requests.exceptions.ConnectionError:
+            return jsonify({
+                "success": False,
+                "error": "Backend unavailable."
+            }), 502
+        except requests.exceptions.RequestException:
+            return jsonify({
+                "success": False,
+                "error": "Backend request failed."
+            }), 502
+
+        # Read response body in chunks with size limit to prevent
+        # unbounded memory growth from a malicious or broken backend.
+        body_chunks = []
+        total_size = 0
+        try:
+            for chunk in backend_response.iter_content(chunk_size=8192):
+                total_size += len(chunk)
+                if total_size > MAX_RESPONSE_BODY_SIZE:
+                    backend_response.close()
+                    return jsonify({
+                        "success": False,
+                        "error": "Backend response too large."
+                    }), 502
+                body_chunks.append(chunk)
+            backend_response.close()
+            body = b"".join(body_chunks)
+        except Exception:
+            backend_response.close()
+            return jsonify({
+                "success": False,
+                "error": "Backend request failed."
+            }), 502
+
+        status_code = backend_response.status_code
+        is_success_status = isinstance(status_code, int) and 200 <= status_code < 300
+        error_status = status_code if isinstance(status_code, int) and 400 <= status_code < 600 else 502
+        fallback = f"Backend returned HTTP {status_code}." if status_code else "Backend returned an error."
+
+        # Error responses from the private backend have a smaller, separate
+        # schema ({success: false, error}); never require a success envelope.
+        try:
+            backend_data = json.loads(body)
+        except (ValueError, TypeError):
+            if not is_success_status:
+                return jsonify({
+                    "success": False,
+                    "error": _backend_error_message(None, fallback),
+                }), error_status
+            return jsonify({
+                "success": False,
+                "error": "Backend returned invalid response."
+            }), 502
+
+        if not isinstance(backend_data, dict):
+            if not is_success_status:
+                return jsonify({
+                    "success": False,
+                    "error": fallback,
+                }), error_status
+            return jsonify({
+                "success": False,
+                "error": "Backend returned invalid response format."
+            }), 502
+
+        if not is_success_status:
+            error_message = _backend_error_message(backend_data, fallback)
+            configured_key = app.config.get("API_KEY", "")
+            if configured_key and configured_key in error_message:
+                error_message = fallback
+            response = jsonify({
+                "success": False,
+                "error": error_message,
+            })
+            response.status_code = error_status
+            retry_after = backend_response.headers.get("Retry-After", "")
+            if str(retry_after).isdigit():
+                response.headers["Retry-After"] = str(retry_after)
+            return response
+
+        if backend_data.get("success") is not True:
+            error_message = _backend_error_message(
+                backend_data, "Backend reported an unsuccessful analysis."
+            )
+            configured_key = app.config.get("API_KEY", "")
+            if configured_key and configured_key in error_message:
+                error_message = "Backend reported an unsuccessful analysis."
+            return jsonify({
+                "success": False,
+                "error": error_message,
+            }), 502
+
+        # Validate backend success response schema
+        validation_error = _validate_backend_response(backend_data)
+        if validation_error:
+            return jsonify({
+                "success": False,
+                "error": validation_error,
+            }), 502
+
+        # Successful responses are already in the extension-compatible shape.
+        return jsonify(backend_data), status_code
+
+    @app.route("/api/analyze/lite", methods=["POST"])
+    def analyze_lite():
+        """Proxy lightweight analysis requests to the MimicTrace backend.
 
         The extension sends { "url": "..." } and the gateway forwards it to
         the configured backend URL with the server-side API key.
