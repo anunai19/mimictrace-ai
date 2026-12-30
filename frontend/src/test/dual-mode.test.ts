@@ -106,4 +106,25 @@ describe("LOCAL / ONLINE API configuration", () => {
       "valid absolute URL",
     );
   });
+
+
+  it.each(["standard", "deeper"] as const)(
+    "blocks %s mode in ONLINE configuration before issuing fetch",
+    async (mode) => {
+      vi.resetModules();
+      vi.stubEnv("VITE_MIMICTRACE_MODE", "online");
+      vi.stubEnv("VITE_ONLINE_API_BASE_URL", "https://mimictrace-api.example.com");
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      try {
+        const { analyzeUrl } = await import("@/lib/mimic/api");
+        await expect(analyzeUrl("https://example.com", mode)).rejects.toThrow(
+          "The online gateway supports Quick analysis only.",
+        );
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 });

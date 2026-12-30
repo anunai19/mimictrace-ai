@@ -375,6 +375,12 @@ export const logoSchema = z.object({
 });
 export async function analyzeUrl(input: string, mode: AnalysisMode, logo?: File) {
   const url = urlSchema.parse(input);
+  if (activeEnvironment === "online" && mode !== "lite") {
+    throw new ApiError(
+      "The online gateway supports Quick analysis only. Standard and Deeper require your full local Flask backend. No verdict has been assigned.",
+      "response",
+    );
+  }
   const path = mode === "standard" ? "/api/analyze" : `/api/analyze/${mode}`;
   let options: RequestInit = {
     method: "POST",

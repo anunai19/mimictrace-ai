@@ -164,7 +164,7 @@ Opening a `5001` test page causes the extension to POST that page's normalized U
 
 The high-risk fixture uses `verdict: high_risk`, `risk_level: critical`, `assessment_state: complete`, and `evidence_sufficiency: sufficient`. No real site is visited. Stop the mock with `Ctrl+C` before restarting Flask. See `tests/manual-checklist.md` for the full browser procedure.
 
-## Load in Chrome (local development)
+## Load in Chrome or Edge (local development)
 
 1. Start the verified Flask backend on `http://127.0.0.1:5000`.
 2. Start the Gateway on `http://127.0.0.1:8000` with `MIMICTRACE_BACKEND_URL=http://127.0.0.1:5000`; leave `GATEWAY_ENV` unset or non-production locally.

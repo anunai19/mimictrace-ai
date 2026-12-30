@@ -516,6 +516,14 @@ def _infrastructure_not_run(evidence: Dict[str, Any]) -> bool:
             return False
     return True
 
+def _infrastructure_failed(evidence: Dict[str, Any]) -> bool:
+    """Return True when any core live infrastructure record explicitly reports 'error'."""
+    for key in ("domain", "tls", "html"):
+        rec = evidence.get(key)
+        if isinstance(rec, dict) and _status(rec) == "error":
+            return True
+    return False
+
 
 def _verdict_reason(
     verdict: str,
@@ -525,6 +533,7 @@ def _verdict_reason(
     positive_signals: List[str],
     negative_signals: List[str],
     infra_not_run: bool = False,
+    infra_failed: bool = False,
 ) -> str:
     """Generate an honest, human-readable forensic explanation of the verdict."""
     if verdict == "high_risk":
@@ -544,6 +553,11 @@ def _verdict_reason(
                 "Absence of page content telemetry does not indicate safety."
             )
         if sufficiency == "limited":
+            if infra_failed:
+                return (
+                    "One or more live infrastructure checks (e.g. DNS, TLS, WHOIS, or HTML) failed "
+                    "during inspection. Because verification did not complete, this assessment remains inconclusive."
+                )
             if infra_not_run:
                 return (
                     "Quick Scan checks URL features, the ML model, and brand signals only; "
@@ -775,8 +789,11 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
         isinstance(evidence.get("html"), dict)
         and evidence.get("html", {}).get("status") == "observed"
     )
+    html_status = evidence.get("html", {}).get("status") if isinstance(evidence.get("html"), dict) else None
     verdict = _verdict(score, deduped_pos, sufficiency, deduped_neg, html_observed=html_observed)
-
+    infra_failed = _infrastructure_failed(evidence)
+    html_rec = evidence.get("html")
+    html_status = _status(html_rec) if isinstance(html_rec, dict) else None
     # Ensure an inconclusive verdict is never represented as a reassuring risk level.
     if verdict == "inconclusive":
         level = "inconclusive"
@@ -790,6 +807,7 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
         deduped_pos,
         deduped_neg,
         infra_not_run=infra_not_run,
+        infra_failed=infra_failed,
     )
 
     # -- Build structured output ---------------------------------------------
@@ -809,9 +827,15 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
                 "Only limited evidence was collected. Critical analysis sources are unavailable or unreachable."
             )
     if not html_observed and verdict == "inconclusive":
-        if infra_not_run:
+        if html_status == "error":
             limitations.append(
-                "HTML analysis was not run in Quick Scan mode. Page content was not inspected "
+                "HTML analysis failed during inspection. Page content could not be inspected "
+                "for credential forms, cross-domain submissions, or impersonation indicators. "
+                "Absence of HTML telemetry does not indicate safety."
+            )
+        elif html_status == "not_run":
+            limitations.append(
+                "HTML analysis was not run. Page content was not inspected "
                 "for credential forms, cross-domain submissions, or impersonation indicators. "
                 "Absence of HTML telemetry does not indicate safety."
             )
