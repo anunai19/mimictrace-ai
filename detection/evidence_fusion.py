@@ -508,6 +508,15 @@ def _verdict(
     return "low_concern"
 
 
+def _infrastructure_not_run(evidence: Dict[str, Any]) -> bool:
+    """Return True only when domain, tls, and html records are explicitly marked 'not_run'."""
+    for key in ("domain", "tls", "html"):
+        rec = evidence.get(key)
+        if not isinstance(rec, dict) or _status(rec) != "not_run":
+            return False
+    return True
+
+
 def _verdict_reason(
     verdict: str,
     score: int,
@@ -515,6 +524,7 @@ def _verdict_reason(
     html_observed: bool,
     positive_signals: List[str],
     negative_signals: List[str],
+    infra_not_run: bool = False,
 ) -> str:
     """Generate an honest, human-readable forensic explanation of the verdict."""
     if verdict == "high_risk":
@@ -534,6 +544,12 @@ def _verdict_reason(
                 "Absence of page content telemetry does not indicate safety."
             )
         if sufficiency == "limited":
+            if infra_not_run:
+                return (
+                    "Quick Scan checks URL features, the ML model, and brand signals only; "
+                    "DNS, TLS, WHOIS, and HTML inspection were not run. Because live infrastructure "
+                    "was not verified, this overall assessment remains inconclusive."
+                )
             return (
                 "Critical infrastructure telemetry (e.g. DNS, TLS, or WHOIS) was unreachable or unavailable. "
                 "The target website could not be conclusively assessed."
@@ -765,6 +781,7 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
     if verdict == "inconclusive":
         level = "inconclusive"
 
+    infra_not_run = _infrastructure_not_run(evidence)
     verdict_reason = _verdict_reason(
         verdict,
         score,
@@ -772,6 +789,7 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
         html_observed,
         deduped_pos,
         deduped_neg,
+        infra_not_run=infra_not_run,
     )
 
     # -- Build structured output ---------------------------------------------
@@ -781,15 +799,28 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
     actions = _build_recommended_actions(score, deduped_pos, verdict=verdict)
 
     if sufficiency == "limited":
-        limitations.append(
-            "Only limited evidence was collected. Critical analysis sources are unavailable or unreachable."
-        )
+        if infra_not_run:
+            limitations.append(
+                "Only limited evidence was collected. Live infrastructure checks (DNS, TLS, WHOIS, and HTML) "
+                "were not run in Quick Scan mode."
+            )
+        else:
+            limitations.append(
+                "Only limited evidence was collected. Critical analysis sources are unavailable or unreachable."
+            )
     if not html_observed and verdict == "inconclusive":
-        limitations.append(
-            "HTML analysis was unavailable or did not complete. Page content could not be inspected "
-            "for credential forms, cross-domain submissions, or impersonation indicators. "
-            "Absence of HTML telemetry does not indicate safety."
-        )
+        if infra_not_run:
+            limitations.append(
+                "HTML analysis was not run in Quick Scan mode. Page content was not inspected "
+                "for credential forms, cross-domain submissions, or impersonation indicators. "
+                "Absence of HTML telemetry does not indicate safety."
+            )
+        else:
+            limitations.append(
+                "HTML analysis was unavailable or did not complete. Page content could not be inspected "
+                "for credential forms, cross-domain submissions, or impersonation indicators. "
+                "Absence of HTML telemetry does not indicate safety."
+            )
 
     return {
         "risk_score": score,

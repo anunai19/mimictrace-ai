@@ -40,6 +40,7 @@ function Analyzer() {
   const [error, setError] = useState("");
   const [connectionError, setConnectionError] = useState("");
   const [busy, setBusy] = useState(false);
+  const onlineGatewayOnly = activeEnvironment === "online";
   const { setAnalysis } = useAnalysis();
   const navigate = useNavigate();
   const refresh = async () => {
@@ -183,21 +184,38 @@ function Analyzer() {
           <div className="mode-row">
             <span className="field-label">Analysis depth</span>
             <div className="segmented" role="group" aria-label="Analysis depth">
-              {(["lite", "standard", "deeper"] as const).map((item) => (
-                <Button
-                  type="button"
-                  variant={item === mode ? "secondary" : "ghost"}
-                  aria-pressed={item === mode}
-                  key={item}
-                  onClick={() => {
-                    setMode(item);
-                    setLogo(undefined);
-                  }}
-                  disabled={busy}
-                >
-                  {item === "lite" ? "Quick" : item === "standard" ? "Standard" : "Deeper"}
-                </Button>
-              ))}
+              {(["lite", "standard", "deeper"] as const).map((item) => {
+                const localOnly = onlineGatewayOnly && item !== "lite";
+                return (
+                  <Button
+                    type="button"
+                    variant={item === mode ? "secondary" : "ghost"}
+                    aria-pressed={item === mode}
+                    key={item}
+                    title={
+                      localOnly
+                        ? "Requires your local Flask backend. Online mode supports Quick Scan only."
+                        : undefined
+                    }
+                    onClick={() => {
+                      if (localOnly) return;
+                      setMode(item);
+                      setLogo(undefined);
+                    }}
+                    disabled={busy || localOnly}
+                  >
+                    {item === "lite"
+                      ? "Quick"
+                      : item === "standard"
+                        ? localOnly
+                          ? "Standard (local only)"
+                          : "Standard"
+                        : localOnly
+                          ? "Deeper (local only)"
+                          : "Deeper"}
+                  </Button>
+                );
+              })}
             </div>
           </div>
           {mode === "deeper" && (
@@ -247,7 +265,9 @@ function Analyzer() {
               {mode === "standard"
                 ? "Standard returns URL features and an optional model estimate, not an overall safety verdict."
                 : mode === "lite"
-                  ? "Quick uses local URL, model and brand signals without contacting the target website."
+                  ? onlineGatewayOnly
+                    ? "Quick uses URL, model and brand signals without contacting the target website. Standard and Deeper require your local Flask backend."
+                    : "Quick uses local URL, model and brand signals without contacting the target website."
                   : "Deeper checks network evidence and may take up to 60 seconds. Visual matching covers only the MimicTrace AI mark, not third-party brands."}
             </p>
           </div>

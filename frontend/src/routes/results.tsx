@@ -30,6 +30,19 @@ function Results() {
   const extra = analysis
     ? Object.fromEntries(Object.entries(analysis.evidence).filter(([key]) => !knownKeys.has(key)))
     : {};
+  const sourceStatuses = analysis?.risk?.evidence_summary?.source_statuses ?? {};
+  const infraStatuses = ["domain", "tls", "html"].map((key) => sourceStatuses[key]);
+  const allInfraStatusesReturned = infraStatuses.every(
+    (status) => typeof status === "string" && status.length > 0,
+  );
+  const infraStatusLabel =
+    !analysis?.risk || !allInfraStatusesReturned
+      ? "Unknown / not returned"
+      : infraStatuses.every((status) => status === "not_run")
+        ? "Not run (Quick Scan)"
+        : infraStatuses.every((status) => status === "observed")
+          ? "Verified (domain, TLS, HTML observed)"
+          : "Partial / unavailable live checks";
   return (
     <main className="page-container">
       <div className="page-title-row">
@@ -83,6 +96,33 @@ function Results() {
             </div>
           </div>
           <div className="evidence-list">
+            <details open>
+              <summary>Assessment breakdown</summary>
+              <span className="source-label">
+                SEPARATE SIGNAL SUMMARY · MODEL ESTIMATE VS. OVERALL VERDICT
+              </span>
+              <p>
+                <strong>ML prediction:</strong>{" "}
+                {analysis.prediction
+                  ? analysis.prediction.status === "available"
+                    ? `${analysis.prediction.label} (model estimate only; no probability or confidence percentage returned)`
+                    : `Unavailable (${analysis.prediction.error})`
+                  : "Not returned"}
+              </p>
+              <p>
+                <strong>Heuristic risk score:</strong>{" "}
+                {analysis.risk
+                  ? `${analysis.risk.risk_score} / 100 · ${analysis.risk.risk_level} (signal strength, not a probability)`
+                  : "Not returned"}
+              </p>
+              <p>
+                <strong>Overall security verdict:</strong>{" "}
+                {analysis.verdict ? verdictLabels[analysis.verdict] : "No overall verdict"}
+              </p>
+              <p>
+                <strong>Infrastructure verification:</strong> {infraStatusLabel}
+              </p>
+            </details>
             <details open>
               <summary>Verdict explanation</summary>
               <span className="source-label">

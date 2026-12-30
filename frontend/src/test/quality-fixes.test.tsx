@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+﻿import { render, screen } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -23,7 +23,17 @@ afterEach(() => {
 
 function makeRouter(component: React.ComponentType, path: string) {
   const rootRoute = createRootRoute();
-  const route = createRoute({ getParentRoute: () => rootRoute, path, component });
+  const Component = component;
+
+  function RouteWrapper() {
+    return <Component />;
+  }
+
+  const route = createRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    component: RouteWrapper,
+  });
   return createRouter({
     routeTree: rootRoute.addChildren([route]),
     context: { queryClient: new QueryClient() },
@@ -78,7 +88,7 @@ describe("Stage 5.1 verdict presentation", () => {
       risk: riskAssessment("likely_safe") as Analysis["risk"],
       prediction: null,
     });
-    expect(await screen.findByText("Likely Safe")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Likely Safe" })).toBeInTheDocument();
     expect(screen.getByText("BACKEND-REPORTED VERDICT")).toBeInTheDocument();
     expect(screen.getByText(/not a guarantee or proof of safety/i)).toBeInTheDocument();
     // existing safety notice retained
@@ -97,7 +107,7 @@ describe("Stage 5.1 verdict presentation", () => {
       risk: null,
       prediction: { status: "unavailable", error: "The prediction model is unavailable." },
     });
-    expect(await screen.findByText("No overall verdict")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No overall verdict" })).toBeInTheDocument();
     expect(
       screen.getByText(/model estimate alone does not establish that a website is safe/i),
     ).toBeInTheDocument();

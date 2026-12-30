@@ -1501,5 +1501,62 @@ class TestFusionExceptionRoute(unittest.TestCase):
         self.assertNotIn("RuntimeError", str(body), "raw exception details must not leak")
 
 
+
+
+class TestQuickScanNotRunExplanation(unittest.TestCase):
+    """Verify Quick Scan explains unrun checks accurately without altering verdict logic."""
+
+    def test_not_run_infrastructure_uses_quick_scan_reason_and_limitations(self):
+        evidence = {
+            "brand": {"source": "brand.detector", "status": "observed", "observation": {}},
+            "domain": {"source": "domain.whois", "status": "not_run", "observation": {}},
+            "tls": {"source": "tls.cert", "status": "not_run", "observation": {}},
+            "html": {"source": "html.fetcher", "status": "not_run", "observation": {}},
+            "visual": {"source": "visual.logo_crop", "status": "not_run", "observation": {}},
+            "relationships": {"source": "graph.topology", "status": "not_run", "observation": {}},
+            "dns": {},
+            "analysis": {
+                "features": {"uses_https": 1, "uses_ip_address": 0},
+                "prediction": {
+                    "status": "available",
+                    "label": "legitimate",
+                    "is_phishing": False,
+                    "disclaimer": "Estimate only.",
+                },
+            },
+        }
+        result = fuse_evidence(evidence)
+        self.assertEqual(result["verdict"], "inconclusive")
+        self.assertEqual(result["risk_level"], "inconclusive")
+        self.assertEqual(result["assessment_state"], "inconclusive")
+        self.assertIn("not run", result["verdict_reason"].lower())
+        self.assertNotIn("unreachable", result["verdict_reason"].lower())
+        joined_limitations = " ".join(result["limitations"]).lower()
+        self.assertIn("not run in quick scan mode", joined_limitations)
+        self.assertNotIn("unavailable or unreachable", joined_limitations)
+
+    def test_unavailable_infrastructure_keeps_unreachable_reason(self):
+        evidence = {
+            "brand": {"source": "brand.detector", "status": "observed", "observation": {}},
+            "domain": {"source": "domain.whois", "status": "unavailable", "observation": {}},
+            "tls": {"source": "tls.cert", "status": "unavailable", "observation": {}},
+            "html": {"source": "html.fetcher", "status": "unavailable", "observation": {}},
+            "dns": {},
+        }
+        result = fuse_evidence(evidence)
+        self.assertEqual(result["verdict"], "inconclusive")
+        self.assertIn("unreachable or unavailable", result["verdict_reason"].lower())
+
+    def test_missing_infrastructure_records_do_not_claim_quick_scan_not_run(self):
+        evidence = {
+            "brand": {"source": "brand.detector", "status": "observed", "observation": {}},
+            "dns": {},
+        }
+        result = fuse_evidence(evidence)
+        self.assertEqual(result["verdict"], "inconclusive")
+        self.assertNotIn("quick scan", result["verdict_reason"].lower())
+        self.assertIn("unreachable or unavailable", result["verdict_reason"].lower())
+
+
 if __name__ == "__main__":
     unittest.main()
