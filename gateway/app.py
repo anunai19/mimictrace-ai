@@ -360,41 +360,40 @@ def create_app():
     @app.after_request
     def add_security_headers(response):
         # CORS headers
-        cors_origins = None
         origin = request.headers.get("Origin")
-        if request.method == "OPTIONS":
-            # Preflight request: return 204 with CORS headers if origin is allowed
-            cors_origins = None  # Will be set below
-        else:
-            cors_origins = None  # Will be set below
+        normalized_origin = origin.strip().rstrip("/") if origin else None
 
-        # Read CORS origins from environment
+        # Normalize configured origins to avoid trailing-slash mismatches.
         raw = os.getenv("MIMICTRACE_CORS_ORIGINS", "").strip()
-        if raw:
-            cors_origins = [o.strip() for o in raw.split(",") if o.strip()]
+        cors_origins = [
+            value.strip().rstrip("/")
+            for value in raw.split(",")
+            if value.strip()
+        ]
+
+        origin_allowed = bool(
+            normalized_origin and normalized_origin in cors_origins
+        )
 
         if request.method == "OPTIONS":
-            # Preflight request: return 204 with CORS headers if origin is allowed
-            if cors_origins and origin in cors_origins:
-                response.status_code = 204
-                response.headers["Access-Control-Allow-Origin"] = origin
+            response.status_code = 204
+            if origin_allowed:
+                response.headers["Access-Control-Allow-Origin"] = normalized_origin
                 response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
                 response.headers["Access-Control-Allow-Headers"] = "Content-Type"
                 response.headers["Vary"] = "Origin"
             else:
-                response.status_code = 204
-                # No CORS headers for disallowed origins
                 response.headers.pop("Access-Control-Allow-Origin", None)
                 response.headers.pop("Access-Control-Allow-Methods", None)
                 response.headers.pop("Access-Control-Allow-Headers", None)
                 response.headers.pop("Vary", None)
         else:
-            # Regular request: add Access-Control-Allow-Origin only for allowed origins
-            if cors_origins and origin in cors_origins:
-                response.headers.setdefault("Access-Control-Allow-Origin", origin)
+            if origin_allowed:
+                response.headers.setdefault(
+                    "Access-Control-Allow-Origin", normalized_origin
+                )
                 response.headers["Vary"] = "Origin"
             else:
-                # Remove any CORS header if origin not allowed
                 response.headers.pop("Access-Control-Allow-Origin", None)
                 response.headers.pop("Vary", None)
 

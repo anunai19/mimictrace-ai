@@ -954,5 +954,93 @@ class TestGatewayConcurrency(unittest.TestCase):
         self.assertTrue(all(r == 200 for r in results))
 
 
+class TestGatewayCORS(unittest.TestCase):
+    """Regression tests for configured gateway CORS origins."""
+
+    def setUp(self):
+        env = dict(_PROD_BASE_ENV)
+        env["MIMICTRACE_CORS_ORIGINS"] = (
+            "https://mimictrace-url-sleuth.lovable.app"
+        )
+        self.env_patcher = patch.dict(os.environ, env, clear=True)
+        self.env_patcher.start()
+        self.client = _make_client()
+
+    def tearDown(self):
+        self.env_patcher.stop()
+
+    def test_allowed_origin_preflight(self):
+        response = self.client.options(
+            "/api/analyze/lite",
+            headers={
+                "Origin": "https://mimictrace-url-sleuth.lovable.app",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(
+            response.headers.get("Access-Control-Allow-Origin"),
+            "https://mimictrace-url-sleuth.lovable.app",
+        )
+        self.assertIn(
+            "POST", response.headers.get("Access-Control-Allow-Methods", "")
+        )
+
+    def test_configured_trailing_slash_is_normalized(self):
+        with patch.dict(
+            os.environ,
+            {"MIMICTRACE_CORS_ORIGINS":
+             " https://mimictrace-url-sleuth.lovable.app/ "},
+        ):
+            response = self.client.get(
+                "/health",
+                headers={
+                    "Origin": "https://mimictrace-url-sleuth.lovable.app"
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("Access-Control-Allow-Origin"),
+            "https://mimictrace-url-sleuth.lovable.app",
+        )
+
+    def test_incoming_trailing_slash_is_normalized(self):
+        response = self.client.get(
+            "/health",
+            headers={
+                "Origin": "https://mimictrace-url-sleuth.lovable.app/"
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("Access-Control-Allow-Origin"),
+            "https://mimictrace-url-sleuth.lovable.app",
+        )
+
+    def test_disallowed_origin_gets_no_cors_permission(self):
+        response = self.client.get(
+            "/health",
+            headers={"Origin": "https://untrusted.example.com"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(
+            "Access-Control-Allow-Origin", response.headers
+        )
+
+    def test_disallowed_origin_preflight_gets_no_cors_permission(self):
+        response = self.client.options(
+            "/api/analyze/lite",
+            headers={
+                "Origin": "https://untrusted.example.com",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertNotIn(
+            "Access-Control-Allow-Origin", response.headers
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

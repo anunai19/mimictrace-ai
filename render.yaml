@@ -52,6 +52,8 @@ services:
     envVars:
       - key: GATEWAY_ENV
         value: production
+      - key: MIMICTRACE_CORS_ORIGINS
+        value: "https://mimictrace-url-sleuth.lovable.app"
       - key: MIMICTRACE_API_KEY
         sync: false
       - key: MIMICTRACE_BACKEND_URL
