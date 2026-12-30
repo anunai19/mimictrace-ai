@@ -42,6 +42,7 @@ describe("Verified Flask contract", () => {
   });
   it("enforces the 2048-character input limit", () => {
     expect(urlSchema.safeParse(`https://example.com/${"a".repeat(2048)}`).success).toBe(false);
+    expect(urlSchema.safeParse("not-a-valid-url").success).toBe(false);
   });
   it("Standard preserves features and a phishing model estimate without inventing an overall verdict", () => {
     const result = parseAnalysis(standardResponse, "https://example.com", "standard");
@@ -183,7 +184,7 @@ describe("Verified Flask contract", () => {
         .mockRejectedValueOnce(new TypeError("Failed to fetch"))
         .mockResolvedValueOnce(reply(liteResponse())),
     );
-    await expect(analyzeUrl("example.com", "lite")).rejects.toThrow("Backend offline");
+    await expect(analyzeUrl("example.com", "lite")).rejects.toThrow("Unable to reach the backend");
     await expect(analyzeUrl("example.com", "lite")).resolves.toMatchObject({
       verdict: "inconclusive",
     });
@@ -242,5 +243,32 @@ describe("Verified Flask contract", () => {
       analyzeUrl("example.com", "lite", new File(["image"], "logo.png", { type: "image/png" })),
     ).rejects.toThrow("only for Deeper");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("uses a 30-second health timeout for Render cold starts", () => {
+    expect(requestTimeouts.health).toBe(30000);
+  });
+  it("retries checkHealth with exponential backoff on transient failures and succeeds", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }))
+      .mockResolvedValueOnce(reply({ status: "ok" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const pending = checkHealth({ maxRetries: 2, initialDelayMs: 100 });
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(pending).resolves.toEqual({ status: "ok" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it("does not retry checkHealth on non-retryable 4xx HTTP errors", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply({ error: "Denied" }, 401));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(checkHealth({ maxRetries: 2, initialDelayMs: 10 })).rejects.toThrow("Denied");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("distinguishes possible browser extension blocking on TypeError network failures", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await expect(checkHealth({ maxRetries: 0 })).rejects.toThrow(/browser extension|Tracking Prevention/i);
   });
 });

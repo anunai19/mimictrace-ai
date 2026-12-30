@@ -12,6 +12,7 @@ Tests verify that the gateway:
 - Handles concurrent requests correctly.
 """
 
+import json
 import os
 import unittest
 from unittest.mock import MagicMock, patch
@@ -331,6 +332,25 @@ class TestGatewayRequestValidation(unittest.TestCase):
                     headers={"Content-Type": "application/json"},
                 )
         self.assertEqual(response.status_code, 400)
+
+    def test_url_exceeding_max_length_is_rejected(self):
+        """URL exceeding 2048 characters is rejected with 400."""
+        env = dict(_PROD_BASE_ENV)
+        with patch.dict(os.environ, env, clear=True):
+            with patch("gateway.app._create_redis_client"):
+                from gateway.app import create_app
+                app = create_app()
+                client = app.test_client()
+                too_long = "https://example.com/" + "a" * 2050
+                response = client.post(
+                    "/api/analyze/lite",
+                    json={"url": too_long},
+                    headers={"Content-Type": "application/json"},
+                )
+        self.assertEqual(response.status_code, 400)
+        body = response.get_json()
+        self.assertFalse(body["success"])
+        self.assertIn("2048", body["error"])
 
     def test_oversized_body(self):
         """Oversized request body returns 413."""
@@ -1044,3 +1064,132 @@ class TestGatewayCORS(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGatewayStandardAndDeeper(unittest.TestCase):
+    """Verify /api/analyze (Standard) and /api/analyze/deeper (Deeper) forwarding."""
+
+    def _make_mock_response(self, payload: dict, status_code: int = 200):
+        resp = MagicMock()
+        resp.status_code = status_code
+        resp.headers = {}
+        resp.iter_content.return_value = [json.dumps(payload).encode("utf-8")]
+        resp.close.return_value = None
+        return resp
+
+    def test_standard_forwards_to_standard_endpoint_with_api_key(self):
+        payload = {
+            "success": True,
+            "message": "URL features extracted successfully.",
+            "analysis": {
+                "normalized_url": "https://example.com",
+                "hostname": "example.com",
+                "features": {"url_length": 19},
+                "prediction": {"status": "available", "label": "legitimate", "is_phishing": False},
+            },
+        }
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                with patch("gateway.app.requests.post", return_value=self._make_mock_response(payload)) as mock_post:
+                    from gateway.app import create_app
+                    app = create_app()
+                    client = app.test_client()
+                    resp = client.post("/api/analyze", json={"url": "https://example.com"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.get_json()["success"])
+        self.assertEqual(mock_post.call_args[0][0], "https://backend.example.com/api/analyze")
+        self.assertEqual(mock_post.call_args[1]["headers"]["X-API-Key"], _PROD_BASE_ENV["MIMICTRACE_API_KEY"])
+
+    def test_deeper_forwards_to_deeper_endpoint_with_api_key(self):
+        payload = {
+            "success": True,
+            "message": "Deeper analysis completed.",
+            "evidence": {"html": {"source": "html", "status": "observed", "observation": {}, "uncertainty": []}},
+            "risk_assessment": {
+                "verdict": "inconclusive",
+                "risk_score": 0,
+                "risk_level": "inconclusive",
+                "assessment_state": "inconclusive",
+                "evidence_sufficiency": "limited",
+                "verdict_reason": "Limited evidence.",
+                "contributing_indicators": [],
+                "negative_indicators": [],
+                "evidence_summary": {"source_statuses": {}, "positive_signal_count": 0, "negative_signal_count": 0},
+                "recommended_actions": [],
+                "limitations": [],
+            },
+        }
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                with patch("gateway.app.requests.post", return_value=self._make_mock_response(payload)) as mock_post:
+                    from gateway.app import create_app
+                    app = create_app()
+                    client = app.test_client()
+                    resp = client.post("/api/analyze/deeper", json={"url": "https://example.com"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.get_json()["success"])
+        self.assertEqual(mock_post.call_args[0][0], "https://backend.example.com/api/analyze/deeper")
+        self.assertEqual(mock_post.call_args[1]["headers"]["X-API-Key"], _PROD_BASE_ENV["MIMICTRACE_API_KEY"])
+
+    def test_standard_rejects_missing_analysis_without_lite_fallback(self):
+        bad_payload = {"success": True, "message": "ok", "evidence": {}}
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                with patch("gateway.app.requests.post", return_value=self._make_mock_response(bad_payload)) as mock_post:
+                    from gateway.app import create_app
+                    app = create_app()
+                    resp = app.test_client().post("/api/analyze", json={"url": "https://example.com"})
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(mock_post.call_count, 1)
+
+    def test_deeper_rejects_missing_evidence_without_lite_fallback(self):
+        bad_payload = {"success": True, "message": "ok", "analysis": {}}
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                with patch("gateway.app.requests.post", return_value=self._make_mock_response(bad_payload)) as mock_post:
+                    from gateway.app import create_app
+                    app = create_app()
+                    resp = app.test_client().post("/api/analyze/deeper", json={"url": "https://example.com"})
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(mock_post.call_count, 1)
+
+    def test_standard_and_deeper_reject_invalid_and_oversized_urls(self):
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                from gateway.app import create_app
+                client = create_app().test_client()
+                for route in ("/api/analyze", "/api/analyze/deeper"):
+                    self.assertEqual(client.post(route, json={"url": "ftp://example.com"}).status_code, 400)
+                    too_long = "https://example.com/" + "a" * 2050
+                    self.assertEqual(client.post(route, json={"url": too_long}).status_code, 400)
+
+    def test_deeper_timeout_returns_504(self):
+        import requests as req_lib
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                with patch("gateway.app.requests.post", side_effect=req_lib.exceptions.Timeout()):
+                    from gateway.app import create_app
+                    resp = create_app().test_client().post("/api/analyze/deeper", json={"url": "https://example.com"})
+        self.assertEqual(resp.status_code, 504)
+
+    def test_standard_backend_unavailable_returns_502(self):
+        import requests as req_lib
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                with patch("gateway.app.requests.post", side_effect=req_lib.exceptions.ConnectionError()):
+                    from gateway.app import create_app
+                    resp = create_app().test_client().post("/api/analyze", json={"url": "https://example.com"})
+        self.assertEqual(resp.status_code, 502)
+
+    def test_deeper_rejects_multipart_logo_upload_with_clear_400(self):
+        from io import BytesIO
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                from gateway.app import create_app
+                resp = create_app().test_client().post(
+                    "/api/analyze/deeper",
+                    data={"url": "https://example.com", "logo_crop": (BytesIO(b"png"), "logo.png")},
+                    content_type="multipart/form-data",
+                )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("local Flask backend", resp.get_json()["error"])

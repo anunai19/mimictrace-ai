@@ -108,19 +108,28 @@ describe("LOCAL / ONLINE API configuration", () => {
   });
 
 
-  it.each(["standard", "deeper"] as const)(
-    "blocks %s mode in ONLINE configuration before issuing fetch",
-    async (mode) => {
+  it.each([
+    ["standard", "/api/analyze"],
+    ["deeper", "/api/analyze/deeper"],
+  ] as const)(
+    "routes %s mode in ONLINE configuration to %s without falling back to Lite",
+    async (mode, expectedPath) => {
       vi.resetModules();
       vi.stubEnv("VITE_MIMICTRACE_MODE", "online");
       vi.stubEnv("VITE_ONLINE_API_BASE_URL", "https://mimictrace-api.example.com");
-      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ success: false, error: "Upstream unavailable" }), {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
       try {
         const { analyzeUrl } = await import("@/lib/mimic/api");
-        await expect(analyzeUrl("https://example.com", mode)).rejects.toThrow(
-          "The online gateway supports Quick analysis only.",
+        await expect(analyzeUrl("https://example.com", mode)).rejects.toThrow("Upstream unavailable");
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(fetchSpy.mock.calls[0]?.[0]).toBe(
+          `https://mimictrace-api.example.com${expectedPath}`,
         );
-        expect(fetchSpy).not.toHaveBeenCalled();
       } finally {
         fetchSpy.mockRestore();
         vi.unstubAllEnvs();

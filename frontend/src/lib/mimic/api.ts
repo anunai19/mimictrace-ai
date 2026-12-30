@@ -119,7 +119,11 @@ export const urlSchema = z
   .refine((value) => {
     const url = new URL(value);
     return Boolean(url.hostname) && !url.username && !url.password;
-  }, "URLs containing credentials are not supported.");
+  }, "URLs containing credentials are not supported.")
+  .refine((value) => {
+    const hostname = new URL(value).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    return hostname === "localhost" || hostname.includes(".") || hostname.includes(":");
+  }, "Enter a valid website URL, such as https://example.com.");
 
 export const verdicts = [
   "likely_safe",
@@ -138,7 +142,7 @@ export const verdictLabels: Record<Verdict, string> = {
 };
 export type AnalysisMode = "standard" | "lite" | "deeper";
 export const requestTimeouts = {
-  health: 10000,
+  health: 30000,
   standard: 20000,
   lite: 20000,
   deeper: 60000,
@@ -345,7 +349,7 @@ async function request(path: string, timeout: number, options: RequestInit = {})
       );
     if (error instanceof TypeError)
       throw new ApiError(
-        "Backend offline or unreachable. Connect your Flask API to run a real analysis.",
+        "Unable to reach the backend. It may be offline, blocked by a browser extension or Tracking Prevention, or unreachable from this browser profile. Try an Incognito/InPrivate window to check.",
         "network",
       );
     throw error;
@@ -353,18 +357,45 @@ async function request(path: string, timeout: number, options: RequestInit = {})
     clearTimeout(timer);
   }
 }
-export async function checkHealth() {
-  const data = await request("/health", requestTimeouts.health);
-  const parsed = z
-    .object({ status: z.literal("ok") })
-    .strict()
-    .safeParse(data);
-  if (!parsed.success)
-    throw new ApiError(
-      "Invalid health response. The backend has not confirmed it is online.",
-      "response",
-    );
-  return parsed.data;
+function isRetryableHealthError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.kind === "timeout" || error.kind === "network") return true;
+  return error.kind === "http" && (error.status === 502 || error.status === 503 || error.status === 504);
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function checkHealth(options: { maxRetries?: number; initialDelayMs?: number } = {}) {
+  const maxRetries = options.maxRetries ?? 2;
+  const initialDelayMs = options.initialDelayMs ?? 1000;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const data = await request("/health", requestTimeouts.health);
+      const parsed = z
+        .object({ status: z.literal("ok") })
+        .strict()
+        .safeParse(data);
+      if (!parsed.success)
+        throw new ApiError(
+          "Invalid health response. The backend has not confirmed it is online.",
+          "response",
+        );
+      return parsed.data;
+    } catch (error) {
+      lastError = error;
+      if (attempt < maxRetries && isRetryableHealthError(error)) {
+        const delayMs = initialDelayMs * 2 ** attempt;
+        await wait(delayMs);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
 }
 export const logoSchema = z.object({
   type: z.enum(["image/png", "image/jpeg"], { error: "Choose a PNG or JPEG logo crop." }),
@@ -375,9 +406,9 @@ export const logoSchema = z.object({
 });
 export async function analyzeUrl(input: string, mode: AnalysisMode, logo?: File) {
   const url = urlSchema.parse(input);
-  if (activeEnvironment === "online" && mode !== "lite") {
+  if (activeEnvironment === "online" && logo) {
     throw new ApiError(
-      "The online gateway supports Quick analysis only. Standard and Deeper require your full local Flask backend. No verdict has been assigned.",
+      "Optional logo crop uploads require the local Flask backend. Remove the logo crop to run Deeper analysis online.",
       "response",
     );
   }
