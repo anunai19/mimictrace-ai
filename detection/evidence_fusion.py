@@ -93,6 +93,8 @@ _GRAPH_SIGNALS: List[Tuple[str, int, str]] = [
 
 _VISUAL_SIGNALS: List[Tuple[str, int, str]] = [
     ("visual_brand_match",                15, "Calibrated visual comparison matched an approved brand reference"),
+    ("visual_ocr_domain_mismatch",        12, "OCR text in uploaded image references a different domain than the submitted URL"),
+    ("visual_ocr_brand_mismatch",         10, "OCR text in uploaded image references a known brand that does not match the submitted URL"),
 ]
 
 _NEGATIVE_SIGNALS: List[Tuple[str, int, str]] = [
@@ -411,11 +413,19 @@ def _extract_graph_signals(
 
 
 def _extract_visual_signals(visual_record: Optional[Dict[str, Any]]) -> List[str]:
-    """Return a visual signal only for an observed, calibrated match."""
+    """Return calibrated visual match signals and observed OCR mismatch signals."""
     signals: List[str] = []
     obs = _obs(visual_record)
     if obs is None:
         return signals
+
+    ocr = obs.get("ocr")
+    if isinstance(ocr, dict) and ocr.get("status") == "observed":
+        if ocr.get("domain_mismatch"):
+            signals.append("visual_ocr_domain_mismatch")
+        if ocr.get("brand_mismatch"):
+            signals.append("visual_ocr_brand_mismatch")
+
     if obs.get("calibration_state") != "calibrated":
         return signals
 

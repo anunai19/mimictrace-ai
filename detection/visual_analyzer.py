@@ -186,7 +186,7 @@ def _decode_and_preprocess(image_bytes, filename, content_type):
         raise InvalidLogoImageError() from None
 
 
-def analyze_logo_crop(image_bytes=None, *, filename=None, content_type=None, catalog=None):
+def analyze_logo_crop(image_bytes=None, *, filename=None, content_type=None, catalog=None, submitted_url=None):
     """Validate, preprocess, and compare an uploaded logo crop without external access."""
     base_uncertainty = [
         "The image was supplied by the user and was not verified as a capture from the submitted URL.",
@@ -212,6 +212,8 @@ def analyze_logo_crop(image_bytes=None, *, filename=None, content_type=None, cat
         content_type,
     )
     observation["input_type"] = "user_uploaded_logo_crop"
+    from detection.ocr_analyzer import extract_ocr_signals
+    observation["ocr"] = extract_ocr_signals(image_bytes, submitted_url=submitted_url)
 
     active_catalog = catalog if catalog is not None else get_catalog()
 

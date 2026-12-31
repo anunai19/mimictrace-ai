@@ -9,6 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+RUN apt-get update     && apt-get install -y --no-install-recommends tesseract-ocr     && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt requirements-prod.txt ./
 RUN pip install --no-cache-dir --retries 10 --timeout 120 -r requirements-prod.txt
 

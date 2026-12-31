@@ -385,6 +385,7 @@ def analyze_deeper():
                     image_bytes,
                     filename=logo_upload.filename,
                     content_type=logo_upload.mimetype,
+                    submitted_url=url,
                 )
             if not isinstance(visual_record, EvidenceRecord):
                 raise TypeError("Visual analyzer returned an invalid evidence record.")
