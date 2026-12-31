@@ -73,19 +73,34 @@ function validateApiBaseUrl(
 
 /** Resolve public, build-time configuration. No secret or mock fallback exists. */
 export function resolveApiConfiguration(env: FrontendEnvironment): ApiConfiguration {
-  const requestedMode = (envValue(env, "VITE_MIMICTRACE_MODE") || "local").toLowerCase();
-  const modeError =
-    requestedMode === "local" || requestedMode === "online"
-      ? null
-      : 'VITE_MIMICTRACE_MODE must be exactly "local" or "online".';
-  const activeEnvironment: ActiveEnvironment = requestedMode === "online" ? "online" : "local";
-
-  // VITE_BACKEND_URL is retained as a backwards-compatible alias. The
-  // environment-specific variables take precedence in LOCAL and ONLINE modes.
+  const rawMode = envValue(env, "VITE_MIMICTRACE_MODE").toLowerCase();
   const legacyBackendUrl = trimTrailingSlashes(envValue(env, "VITE_BACKEND_URL"));
   const configuredLocalUrl = trimTrailingSlashes(envValue(env, "VITE_LOCAL_API_BASE_URL"));
   const configuredOnlineUrl = trimTrailingSlashes(envValue(env, "VITE_ONLINE_API_BASE_URL"));
 
+  const isRemoteHttpsUrl = (candidate: string): boolean => {
+    try {
+      const parsed = new URL(candidate);
+      return parsed.protocol === "https:" && !isLocalHostname(parsed.hostname);
+    } catch {
+      return false;
+    }
+  };
+
+  // If VITE_MIMICTRACE_MODE is omitted but a public HTTPS backend URL is configured
+  // (for example, legacy VITE_BACKEND_URL in Lovable), treat the build as ONLINE so
+  // remote-gateway restrictions such as logo-upload disabling apply accurately.
+  const inferredMode =
+    rawMode ||
+    (isRemoteHttpsUrl(configuredOnlineUrl || legacyBackendUrl) ? "online" : "local");
+  const modeError =
+    inferredMode === "local" || inferredMode === "online"
+      ? null
+      : 'VITE_MIMICTRACE_MODE must be exactly "local" or "online".';
+  const activeEnvironment: ActiveEnvironment = inferredMode === "online" ? "online" : "local";
+
+  // VITE_BACKEND_URL is retained as a backwards-compatible alias. The
+  // environment-specific variables take precedence in LOCAL and ONLINE modes.
   const apiBaseUrl =
     activeEnvironment === "online"
       ? configuredOnlineUrl || legacyBackendUrl

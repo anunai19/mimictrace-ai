@@ -136,4 +136,23 @@ describe("LOCAL / ONLINE API configuration", () => {
       }
     },
   );
+
+  it("infers ONLINE mode when VITE_MIMICTRACE_MODE is omitted and legacy VITE_BACKEND_URL is a public HTTPS URL", () => {
+    expect(
+      resolve({ VITE_BACKEND_URL: "https://mimictrace-ai-gateway.onrender.com/" }),
+    ).toEqual({
+      activeEnvironment: "online",
+      apiBaseUrl: "https://mimictrace-ai-gateway.onrender.com",
+      configurationError: null,
+    });
+  });
+
+  it("keeps LOCAL mode when VITE_MIMICTRACE_MODE is explicitly local", () => {
+    expect(
+      resolve({
+        VITE_MIMICTRACE_MODE: "local",
+        VITE_LOCAL_API_BASE_URL: "http://127.0.0.1:5000",
+      }).activeEnvironment,
+    ).toBe("local");
+  });
 });
