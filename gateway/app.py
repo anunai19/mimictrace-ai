@@ -276,6 +276,9 @@ def _validate_backend_response(data: dict) -> str | None:
 
 RATE_LIMIT_WINDOW_SECONDS = 60
 MAX_REQUEST_BODY_SIZE = 8192  # 8 KB — sufficient for { "url": "..." }
+MAX_LOGO_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB optional logo crop limit
+MAX_MULTIPART_BODY_SIZE = MAX_LOGO_UPLOAD_BYTES + 64 * 1024  # 5 MB + multipart overhead
+_ALLOWED_LOGO_MIMES = frozenset({"image/png", "image/jpeg"})
 MAX_RESPONSE_BODY_SIZE = 65536  # 64 KB — sufficient for backend Lite/Standard response
 MAX_DEEPER_RESPONSE_BODY_SIZE = 524288  # 512 KB — sufficient for Deeper multi-source evidence
 REQUEST_TIMEOUT_SECONDS = 10
@@ -401,7 +404,20 @@ def create_app():
         )
 
     # Request body size limit (8 KB — sufficient for { "url": "..." })
-    app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BODY_SIZE
+    app.config["MAX_CONTENT_LENGTH"] = MAX_MULTIPART_BODY_SIZE
+
+    @app.before_request
+    def _enforce_json_body_limit():
+        is_deeper_multipart = (
+            request.path == DEEPER_ENDPOINT_PATH
+            and request.method == "POST"
+            and (request.mimetype or "").startswith("multipart/")
+        )
+        if not is_deeper_multipart and (request.content_length or 0) > MAX_REQUEST_BODY_SIZE:
+            return jsonify({
+                "success": False,
+                "error": "Request body too large."
+            }), 413
 
     # Store configuration in app config
     app.config["BACKEND_URL"] = backend_url
@@ -1054,14 +1070,186 @@ def create_app():
             max_response_bytes=MAX_RESPONSE_BODY_SIZE,
         )
 
+    def _validate_logo_upload(upload):
+        mimetype = (upload.mimetype or "").lower()
+        if mimetype not in _ALLOWED_LOGO_MIMES:
+            return None, "Choose a PNG or JPEG logo crop."
+        data = upload.read(MAX_LOGO_UPLOAD_BYTES + 1)
+        if not data:
+            return None, "Choose a non-empty logo crop."
+        if len(data) > MAX_LOGO_UPLOAD_BYTES:
+            return None, "Logo crop must be 5 MB or smaller."
+        is_png = mimetype == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n")
+        is_jpeg = mimetype == "image/jpeg" and data.startswith(b"\xff\xd8\xff")
+        if not (is_png or is_jpeg):
+            return None, "Uploaded logo crop does not match a valid PNG or JPEG image."
+        safe_name = "logo_crop.png" if is_png else "logo_crop.jpg"
+        return (safe_name, data, mimetype), None
+
+    def _forward_deeper_multipart():
+        form = request.form
+        multipart_files = request.files
+        if set(form.keys()) != {"url"} or len(form.getlist("url")) != 1:
+            return jsonify({
+                "success": False,
+                "error": "Multipart requests must contain one URL and one optional logo crop."
+            }), 400
+        file_keys = set(multipart_files.keys())
+        uploads = multipart_files.getlist("logo_crop")
+        if file_keys - {"logo_crop"} or len(uploads) > 1:
+            return jsonify({
+                "success": False,
+                "error": "Upload at most one optional logo crop."
+            }), 400
+
+        url = form.get("url")
+        if not isinstance(url, str) or not url.strip():
+            return jsonify({"success": False, "error": "Please enter a URL."}), 400
+
+        is_valid, error_msg = _validate_url(url.strip())
+        if not is_valid:
+            return jsonify({"success": False, "error": error_msg}), 400
+
+        files_payload = None
+        if uploads:
+            logo_tuple, logo_err = _validate_logo_upload(uploads[0])
+            if logo_err:
+                return jsonify({"success": False, "error": logo_err}), 400
+            files_payload = {"logo_crop": logo_tuple}
+
+        limit = app.config["RATE_LIMIT_PER_MINUTE"]
+        if limit > 0:
+            client_id = _get_client_ip()
+            redis_client_instance = app.config["REDIS_CLIENT"]
+            if redis_client_instance is not None:
+                try:
+                    allowed, retry_after = _check_rate_limit(
+                        redis_client_instance, client_id, limit
+                    )
+                    if not allowed:
+                        return jsonify({
+                            "success": False,
+                            "error": "Too many requests. Try again shortly."
+                        }), 429, {"Retry-After": str(retry_after)}
+                except RedisUnavailableError:
+                    if app.config["IS_PRODUCTION"]:
+                        return jsonify({
+                            "success": False,
+                            "error": "Rate limiting service unavailable."
+                        }), 503
+            elif app.config["IS_PRODUCTION"]:
+                return jsonify({
+                    "success": False,
+                    "error": "Rate limiting not available."
+                }), 503
+
+        try:
+            backend_response = requests.post(
+                f"{app.config['BACKEND_URL']}{DEEPER_ENDPOINT_PATH}",
+                data={"url": url.strip()},
+                files=files_payload,
+                headers={
+                    "Accept": "application/json",
+                    "X-API-Key": app.config["API_KEY"],
+                },
+                timeout=(CONNECT_TIMEOUT_SECONDS, DEEPER_REQUEST_TIMEOUT_SECONDS),
+                stream=True,
+            )
+        except requests.exceptions.Timeout:
+            return jsonify({
+                "success": False,
+                "error": "Backend request timed out."
+            }), 504
+        except requests.exceptions.ConnectionError:
+            return jsonify({
+                "success": False,
+                "error": "Backend unavailable."
+            }), 502
+        except requests.exceptions.RequestException:
+            return jsonify({
+                "success": False,
+                "error": "Backend request failed."
+            }), 502
+
+        body_chunks = []
+        total_size = 0
+        try:
+            for chunk in backend_response.iter_content(chunk_size=8192):
+                total_size += len(chunk)
+                if total_size > MAX_DEEPER_RESPONSE_BODY_SIZE:
+                    backend_response.close()
+                    return jsonify({
+                        "success": False,
+                        "error": "Backend response too large."
+                    }), 502
+                body_chunks.append(chunk)
+            backend_response.close()
+            body = b"".join(body_chunks)
+        except Exception:
+            backend_response.close()
+            return jsonify({
+                "success": False,
+                "error": "Backend request failed."
+            }), 502
+
+        status_code = backend_response.status_code
+        is_success_status = isinstance(status_code, int) and 200 <= status_code < 300
+        error_status = status_code if isinstance(status_code, int) and 400 <= status_code < 600 else 502
+        fallback = f"Backend returned HTTP {status_code}." if status_code else "Backend returned an error."
+
+        try:
+            backend_data = json.loads(body)
+        except (ValueError, TypeError):
+            if not is_success_status:
+                return jsonify({
+                    "success": False,
+                    "error": _backend_error_message(None, fallback),
+                }), error_status
+            return jsonify({
+                "success": False,
+                "error": "Backend returned invalid response."
+            }), 502
+
+        if not isinstance(backend_data, dict):
+            if not is_success_status:
+                return jsonify({"success": False, "error": fallback}), error_status
+            return jsonify({
+                "success": False,
+                "error": "Backend returned invalid response format."
+            }), 502
+
+        if not is_success_status:
+            error_message = _backend_error_message(backend_data, fallback)
+            configured_key = app.config.get("API_KEY", "")
+            if configured_key and configured_key in error_message:
+                error_message = fallback
+            response = jsonify({"success": False, "error": error_message})
+            response.status_code = error_status
+            retry_after = backend_response.headers.get("Retry-After", "")
+            if str(retry_after).isdigit():
+                response.headers["Retry-After"] = str(retry_after)
+            return response
+
+        if backend_data.get("success") is not True:
+            error_message = _backend_error_message(
+                backend_data, "Backend reported an unsuccessful analysis."
+            )
+            configured_key = app.config.get("API_KEY", "")
+            if configured_key and configured_key in error_message:
+                error_message = "Backend reported an unsuccessful analysis."
+            return jsonify({"success": False, "error": error_message}), 502
+
+        validation_error = _validate_deeper_response(backend_data)
+        if validation_error:
+            return jsonify({"success": False, "error": validation_error}), 502
+
+        return jsonify(backend_data), status_code
+
     @app.route("/api/analyze/deeper", methods=["POST"])
     def analyze_deeper():
         """Proxy Deeper multi-source analysis requests to backend /api/analyze/deeper."""
         if request.mimetype and request.mimetype.startswith("multipart/"):
-            return jsonify({
-                "success": False,
-                "error": "Logo crop multipart uploads are supported on the local Flask backend only."
-            }), 400
+            return _forward_deeper_multipart()
         return _forward_json_analysis(
             DEEPER_ENDPOINT_PATH,
             _validate_deeper_response,

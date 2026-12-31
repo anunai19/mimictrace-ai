@@ -206,12 +206,7 @@ function Analyzer() {
               ))}
             </div>
           </div>
-          {mode === "deeper" && onlineGatewayOnly && (
-            <p className="field-label mb-6">
-              Optional logo crop upload is available on the local Flask backend only.
-            </p>
-          )}
-          {mode === "deeper" && !onlineGatewayOnly && (
+          {mode === "deeper" && (
             <div className="mb-6 min-w-0">
               <label htmlFor="logo-crop" className="field-label">
                 Optional logo crop · PNG/JPEG · up to 5 MB

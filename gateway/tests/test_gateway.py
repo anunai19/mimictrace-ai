@@ -1181,15 +1181,62 @@ class TestGatewayStandardAndDeeper(unittest.TestCase):
                     resp = create_app().test_client().post("/api/analyze", json={"url": "https://example.com"})
         self.assertEqual(resp.status_code, 502)
 
-    def test_deeper_rejects_multipart_logo_upload_with_clear_400(self):
+    def test_deeper_forwards_valid_png_multipart_logo_upload(self):
+        from io import BytesIO
+        valid_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+        deeper_payload = {
+            "success": True,
+            "message": "ok",
+            "evidence": {
+                "html": {"source": "html", "status": "observed", "observation": {}, "uncertainty": []},
+                "dns": {k: {"source": f"dns.{k}", "status": "observed", "observation": {}, "uncertainty": []} for k in ("A", "AAAA", "MX", "NS", "TXT")},
+                "domain": {"source": "domain", "status": "observed", "observation": {}, "uncertainty": []},
+                "tls": {"source": "tls", "status": "observed", "observation": {}, "uncertainty": []},
+                "brand": {"source": "brand", "status": "observed", "observation": {}, "uncertainty": []},
+                "visual": {"source": "visual", "status": "observed", "observation": {}, "uncertainty": []},
+                "relationships": {"source": "relationships", "status": "observed", "observation": {}, "uncertainty": []},
+            },
+            "risk_assessment": {
+                "risk_score": 0,
+                "risk_level": "low",
+                "verdict": "likely_safe",
+                "verdict_reason": "ok",
+                "assessment_state": "conclusive",
+                "evidence_sufficiency": "sufficient",
+                "contributing_indicators": [],
+                "negative_indicators": [],
+                "evidence_summary": {"source_statuses": {}, "positive_signal_count": 0, "negative_signal_count": 0},
+                "recommended_actions": [],
+                "limitations": [],
+            },
+        }
+        mock_resp = self._make_mock_response(deeper_payload)
+        with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
+            with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
+                with patch("gateway.app.requests.post", return_value=mock_resp) as mock_post:
+                    from gateway.app import create_app
+                    resp = create_app().test_client().post(
+                        "/api/analyze/deeper",
+                        data={"url": "https://example.com", "logo_crop": (BytesIO(valid_png), "logo.png", "image/png")},
+                        content_type="multipart/form-data",
+                    )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.get_json()["success"])
+        call_kwargs = mock_post.call_args.kwargs
+        self.assertEqual(call_kwargs["data"], {"url": "https://example.com"})
+        self.assertIn("logo_crop", call_kwargs["files"])
+        self.assertEqual(call_kwargs["files"]["logo_crop"][0], "logo_crop.png")
+        self.assertEqual(call_kwargs["headers"]["X-API-Key"], _PROD_BASE_ENV["MIMICTRACE_API_KEY"])
+
+    def test_deeper_rejects_invalid_logo_magic_bytes_with_400(self):
         from io import BytesIO
         with patch.dict(os.environ, dict(_PROD_BASE_ENV), clear=True):
             with patch("gateway.app._create_redis_client", return_value=MagicMock(**{"eval.return_value": 1})):
                 from gateway.app import create_app
                 resp = create_app().test_client().post(
                     "/api/analyze/deeper",
-                    data={"url": "https://example.com", "logo_crop": (BytesIO(b"png"), "logo.png")},
+                    data={"url": "https://example.com", "logo_crop": (BytesIO(b"not-a-png"), "logo.png", "image/png")},
                     content_type="multipart/form-data",
                 )
         self.assertEqual(resp.status_code, 400)
-        self.assertIn("local Flask backend", resp.get_json()["error"])
+        self.assertIn("valid PNG or JPEG", resp.get_json()["error"])
