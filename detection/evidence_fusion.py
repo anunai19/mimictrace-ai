@@ -619,7 +619,7 @@ def _build_recommended_actions(
         actions.append("Do not submit credentials or personal information to this website.")
         actions.append("Close this page and navigate directly to the official website.")
         actions.append("Report this URL to your organisation's security team.")
-    elif score >= 50:
+    elif verdict == "suspicious" or score >= 50:
         actions.append("Exercise extreme caution before submitting any credentials or personal data.")
         actions.append("Verify the website's authenticity through an official channel before proceeding.")
     elif score >= 25:
@@ -807,21 +807,43 @@ def fuse_evidence(evidence: Dict[str, Any]) -> Dict[str, Any]:
     infra_failed = _infrastructure_failed(evidence)
     html_rec = evidence.get("html")
     html_status = _status(html_rec) if isinstance(html_rec, dict) else None
+    tls_rec = evidence.get("tls")
+    tls_status = _status(tls_rec) if isinstance(tls_rec, dict) else None
+    _lookalike_signals = {
+        "brand_single_char_substitution",
+        "brand_adjacent_transposition",
+        "brand_insertion_deletion",
+        "brand_exact_label_different_tld",
+    }
+    lookalike_with_infra_error = (
+        any(s in _lookalike_signals for s in deduped_pos)
+        and (tls_status == "error" or html_status == "error")
+        and verdict == "low_concern"
+    )
+    if lookalike_with_infra_error:
+        verdict = "suspicious"
     # Ensure an inconclusive verdict is never represented as a reassuring risk level.
     if verdict == "inconclusive":
         level = "inconclusive"
 
     infra_not_run = _infrastructure_not_run(evidence)
-    verdict_reason = _verdict_reason(
-        verdict,
-        score,
-        sufficiency,
-        html_observed,
-        deduped_pos,
-        deduped_neg,
-        infra_not_run=infra_not_run,
-        infra_failed=infra_failed,
-    )
+    if lookalike_with_infra_error:
+        verdict_reason = (
+            "Domain closely resembles a known brand, and live TLS or HTML inspection failed. "
+            "Because page authenticity could not be verified, treat this site as suspicious "
+            "and avoid entering credentials."
+        )
+    else:
+        verdict_reason = _verdict_reason(
+            verdict,
+            score,
+            sufficiency,
+            html_observed,
+            deduped_pos,
+            deduped_neg,
+            infra_not_run=infra_not_run,
+            infra_failed=infra_failed,
+        )
 
     # -- Build structured output ---------------------------------------------
     contributing = [_build_indicator_detail(s) for s in deduped_pos]

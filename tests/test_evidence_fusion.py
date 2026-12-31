@@ -1557,6 +1557,34 @@ class TestQuickScanNotRunExplanation(unittest.TestCase):
         self.assertNotIn("quick scan", result["verdict_reason"].lower())
         self.assertIn("unreachable or unavailable", result["verdict_reason"].lower())
 
+    def test_lookalike_brand_with_tls_or_html_error_is_never_low_concern(self):
+        result = fuse_evidence({
+            "url": {"normalized_url": "https://www.flipkark.com/", "hostname": "www.flipkark.com", "features": {"uses_https": 1}},
+            "prediction": {"status": "available", "label": "legitimate", "is_phishing": False},
+            "brand": {
+                "source": "brand.impersonation",
+                "status": "observed",
+                "observation": {
+                    "availability": "available",
+                    "matches": [{"brand": "Flipkart", "canonical_domain": "flipkart.com", "method": "single_character_substitution", "strength": "moderate"}],
+                },
+                "uncertainty": [],
+            },
+            "domain": {
+                "source": "domain.whois",
+                "status": "observed",
+                "observation": {"availability": "available", "creation_date": "2018-01-01"},
+                "uncertainty": [],
+            },
+            "tls": {"source": "tls.certificate", "status": "error", "observation": {"availability": "connection_failed"}, "uncertainty": []},
+            "html": {"source": "html.static", "status": "error", "observation": {"availability": "tls_failed"}, "uncertainty": []},
+            "visual": {"source": "visual.logo_crop", "status": "observed", "observation": {"availability": "available", "calibration_state": "uncalibrated"}, "uncertainty": []},
+            "relationships": {"source": "relationships.graph", "status": "observed", "observation": {"edges": [{"type": "resembles_brand_domain"}]}, "uncertainty": []},
+        })
+        self.assertEqual(result["risk_score"], 13)
+        self.assertEqual(result["verdict"], "suspicious")
+        self.assertIn("closely resembles a known brand", result["verdict_reason"])
+        self.assertNotIn("No immediate action required", " ".join(result["recommended_actions"]))
 
 if __name__ == "__main__":
     unittest.main()
