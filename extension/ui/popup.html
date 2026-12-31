@@ -14,7 +14,7 @@
     <label for="url-input">URL to check</label>
     <input id="url-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/login">
 
-    <button id="check-button" type="button">Check URL</button>
+    <button id="check-button" type="button">Check URL (Deeper Scan)</button>
     <button id="review-auto-button" type="button" class="secondary">Review latest automatic check</button>
 
     <p id="backend-origin" class="muted">Backend: loading...</p>
@@ -36,9 +36,14 @@
         <dd id="risk-score">&mdash;</dd>
         <dt>Assessment state</dt>
         <dd id="assessment-state">&mdash;</dd>
+        <dt>Scan mode</dt>
+        <dd id="scan-mode">&mdash;</dd>
         <dt>Evidence sufficiency</dt>
         <dd id="evidence-sufficiency">&mdash;</dd>
       </dl>
+
+      <h3>Evidence sources</h3>
+      <ul id="evidence-sources"></ul>
 
       <h3>Verdict reason</h3>
       <p id="verdict-reason" class="wrap">&mdash;</p>

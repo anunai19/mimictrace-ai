@@ -22,6 +22,7 @@ function sendMessage(message) {
 
 function setText(id, value) {
   const element = byId(id);
+  if (!element) return;
   element.textContent = value === undefined || value === null || value === ''
     ? '\u2014'
     : String(value);
@@ -49,6 +50,7 @@ function itemText(item) {
 
 function renderList(id, values) {
   const list = byId(id);
+  if (!list) return;
   list.replaceChildren();
 
   if (!Array.isArray(values) || values.length === 0) {
@@ -73,6 +75,7 @@ function clearResult() {
     'risk-level',
     'risk-score',
     'assessment-state',
+    'scan-mode',
     'evidence-sufficiency',
     'verdict-reason'
   ];
@@ -80,6 +83,7 @@ function clearResult() {
     setText(id, '\u2014');
   }
   for (const id of [
+    'evidence-sources',
     'contributing-indicators',
     'negative-indicators',
     'recommended-actions',
@@ -115,8 +119,16 @@ function renderResult(response) {
     'risk-score',
     `${assessment.risk_score} / 100 (heuristic, not a probability)`
   );
+  const modeLabel = response.mode === 'deeper' ? 'Deeper Scan (manual)' : 'Quick Scan (automatic)';
+  setText('scan-mode', modeLabel);
   setText('assessment-state', assessment.assessment_state);
   setText('evidence-sufficiency', assessment.evidence_sufficiency);
+
+  const sourceStatuses = assessment?.evidence_summary?.source_statuses;
+  const sourceItems = sourceStatuses && typeof sourceStatuses === 'object'
+    ? Object.entries(sourceStatuses).map(([k, v]) => `${k}: ${v}`)
+    : [];
+  renderList('evidence-sources', sourceItems);
   setText('verdict-reason', assessment.verdict_reason);
 
   renderList('contributing-indicators', assessment.contributing_indicators);
@@ -168,7 +180,31 @@ async function loadBackendOrigin() {
   }
 }
 
+let scanInFlight = false;
+
+async function prefillActiveTabUrl() {
+  try {
+    if (!chrome.tabs || typeof chrome.tabs.query !== 'function') {
+      return;
+    }
+    const tabs = await new Promise((resolve) => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (found) => {
+        resolve(Array.isArray(found) ? found : []);
+      });
+    });
+    const activeUrl = tabs[0]?.url || '';
+    if (/^https?:\/\//i.test(activeUrl) && !byId('url-input').value.trim()) {
+      byId('url-input').value = activeUrl;
+    }
+  } catch {
+    // Ignore tab-query errors cleanly; user can still type a URL.
+  }
+}
+
 async function checkUrl() {
+  if (scanInFlight) {
+    return;
+  }
   const url = byId('url-input').value;
 
   if (!url.trim()) {
@@ -178,13 +214,14 @@ async function checkUrl() {
   }
 
   const button = byId('check-button');
+  scanInFlight = true;
   button.disabled = true;
-  setStatus('Checking URL...', 'info');
-  setText('status-detail', 'Waiting for the local backend.');
+  setStatus('Running Deeper Scan...', 'info');
+  setText('status-detail', 'Collecting DNS, TLS, WHOIS, HTML, brand, and relationship evidence.');
 
   try {
     const response = await sendMessage({
-      type: MESSAGE_TYPES.CHECK_URL,
+      type: MESSAGE_TYPES.CHECK_URL_DEEPER,
       url
     });
 
@@ -201,6 +238,7 @@ async function checkUrl() {
       }
     });
   } finally {
+    scanInFlight = false;
     button.disabled = false;
   }
 }
@@ -216,4 +254,5 @@ byId('url-input').addEventListener('keydown', (event) => {
 });
 
 loadBackendOrigin();
+prefillActiveTabUrl();
 loadLastResult();

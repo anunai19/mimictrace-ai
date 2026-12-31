@@ -15,10 +15,10 @@
     <input id="backend-origin" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:5000">
 
     <label for="gateway-origin">Gateway origin</label>
-    <input id="gateway-origin" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8000 or https://<real-gateway-domain>">
+    <input id="gateway-origin" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://mimictrace-ai-gateway.onrender.com">
 
     <label for="timeout-ms">Request timeout (milliseconds)</label>
-    <input id="timeout-ms" type="number" min="250" max="10000" step="250" value="2500">
+    <input id="timeout-ms" type="number" min="250" max="30000" step="250" value="10000">
 
     <label class="toggle">
       <input id="auto-check" type="checkbox" checked>

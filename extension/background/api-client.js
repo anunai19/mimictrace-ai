@@ -1,6 +1,8 @@
 import {
   DEFAULT_BACKEND_ORIGIN,
   DEFAULT_GATEWAY_ORIGIN,
+  DEEPER_ENDPOINT_PATH,
+  DEEPER_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   GATEWAY_ANALYZE_PATH,
   RISK_ASSESSMENT_KEYS,
@@ -261,12 +263,125 @@ export async function analyzeLite({
     }
     throw new ApiClientError(
       'BACKEND_UNAVAILABLE',
-      'The local MimicTrace AI gateway could not be reached.',
+      'The MimicTrace AI gateway could not be reached.',
       { cause: error?.message }
     );
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
     }
+  }
+}
+
+
+export function buildDeeperGatewayEndpoint(gatewayOrigin = DEFAULT_GATEWAY_ORIGIN) {
+  return `${normalizeGatewayOrigin(gatewayOrigin)}${DEEPER_ENDPOINT_PATH}`;
+}
+
+export function validateDeeperResponse(payload) {
+  return validateLiteResponse(payload);
+}
+
+export async function analyzeDeeper({
+  url,
+  gatewayOrigin = DEFAULT_GATEWAY_ORIGIN,
+  timeoutMs = DEEPER_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch
+} = {}) {
+  let checkedUrl;
+  let normalizedOrigin;
+  try {
+    checkedUrl = normalizeUrl(url);
+    normalizedOrigin = normalizeGatewayOrigin(gatewayOrigin);
+  } catch (error) {
+    throw new ApiClientError(
+      'INVALID_INPUT',
+      error instanceof UrlPolicyError ? error.message : 'Invalid URL or gateway origin.'
+    );
+  }
+
+  if (typeof fetchImpl !== 'function') {
+    throw new ApiClientError(
+      'FETCH_UNAVAILABLE',
+      'The extension could not make a gateway request.'
+    );
+  }
+
+  const endpoint = buildDeeperGatewayEndpoint(normalizedOrigin);
+  const numericTimeout = typeof timeoutMs === 'number' ? timeoutMs : Number(timeoutMs);
+  const effectiveTimeout = Number.isFinite(numericTimeout)
+    ? Math.min(60000, Math.max(250, Math.round(numericTimeout)))
+    : DEEPER_TIMEOUT_MS;
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, effectiveTimeout);
+
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({ url: checkedUrl }),
+      signal: controller.signal
+    });
+
+    if (!response || typeof response.ok !== 'boolean') {
+      throw new ApiClientError(
+        'INVALID_RESPONSE',
+        'The gateway returned an unusable response.'
+      );
+    }
+
+    if (!response.ok) {
+      throw new ApiClientError(
+        'HTTP_ERROR',
+        `The gateway returned HTTP ${response.status}.`,
+        { status: response.status }
+      );
+    }
+
+    let payload;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      if (timedOut || error?.name === 'AbortError') {
+        throw new ApiClientError('TIMEOUT', 'Deeper Scan did not respond in time.');
+      }
+      throw new ApiClientError(
+        'INVALID_JSON',
+        'The gateway did not return valid JSON.'
+      );
+    }
+
+    const result = validateDeeperResponse(payload);
+    return {
+      ok: true,
+      status: 'assessed',
+      decision: 'assessed',
+      mode: 'deeper',
+      checkedUrl,
+      backendOrigin: normalizedOrigin,
+      result
+    };
+  } catch (error) {
+    if (error instanceof ApiClientError) {
+      throw error;
+    }
+    if (timedOut || error?.name === 'AbortError') {
+      throw new ApiClientError('TIMEOUT', 'Deeper Scan did not respond in time.');
+    }
+    throw new ApiClientError(
+      'BACKEND_UNAVAILABLE',
+      'The MimicTrace AI gateway could not be reached.',
+      { cause: error?.message }
+    );
+  } finally {
+    clearTimeout(timer);
   }
 }

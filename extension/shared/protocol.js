@@ -1,16 +1,19 @@
 export const DEFAULT_BACKEND_ORIGIN = 'http://127.0.0.1:5000';
-export const DEFAULT_GATEWAY_ORIGIN = 'http://127.0.0.1:8000';
-export const DEFAULT_TIMEOUT_MS = 2500;
+export const DEFAULT_GATEWAY_ORIGIN = 'https://mimictrace-ai-gateway.onrender.com';
+export const DEFAULT_TIMEOUT_MS = 10000;
 export const MIN_TIMEOUT_MS = 250;
-export const MAX_TIMEOUT_MS = 10000;
+export const MAX_TIMEOUT_MS = 30000;
 export const LITE_ENDPOINT_PATH = '/api/analyze/lite';
 export const GATEWAY_ANALYZE_PATH = '/analyze';
+export const DEEPER_ENDPOINT_PATH = '/api/analyze/deeper';
+export const DEEPER_TIMEOUT_MS = 55000;
 export const SETTINGS_KEY = 'mimictraceSettings';
 export const PENDING_INTERSTITIAL_KEY = 'mimictracePendingInterstitials';
 export const LAST_RESULT_KEY = 'mimictraceLastResult';
 
 export const MESSAGE_TYPES = Object.freeze({
   CHECK_URL: 'CHECK_URL',
+  CHECK_URL_DEEPER: 'CHECK_URL_DEEPER',
   GET_CONFIG: 'GET_CONFIG',
   UPDATE_CONFIG: 'UPDATE_CONFIG',
   GET_LAST_RESULT: 'GET_LAST_RESULT',

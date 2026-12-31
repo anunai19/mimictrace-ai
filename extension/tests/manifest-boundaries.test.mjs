@@ -17,7 +17,8 @@ test('manifest requests only the minimum protection permissions', () => {
   ]);
   assert.deepEqual([...manifest.host_permissions].sort(), [
     'http://127.0.0.1:8000/*',
-    'http://localhost:8000/*'
+    'http://localhost:8000/*',
+    'https://mimictrace-ai-gateway.onrender.com/*'
   ]);
 });
 

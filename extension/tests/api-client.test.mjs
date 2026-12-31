@@ -87,11 +87,11 @@ test('analyzeLite returns a validated success response from the gateway', async 
   assert.equal(result.status, 'assessed');
   assert.equal(result.decision, 'assessed');
   assert.equal(result.checkedUrl, 'https://example.com/login');
-  assert.equal(result.backendOrigin, 'http://127.0.0.1:8000');
+  assert.equal(result.backendOrigin, 'https://mimictrace-ai-gateway.onrender.com');
   assert.equal(result.result.risk_assessment.verdict, 'low_concern');
   assert.equal('confidence' in result.result.risk_assessment, false);
 
-  assert.equal(request.url, 'http://127.0.0.1:8000/analyze');
+  assert.equal(request.url, 'https://mimictrace-ai-gateway.onrender.com/analyze');
   assert.equal(request.options.method, 'POST');
   assert.equal(request.options.headers['Content-Type'], 'application/json');
   assert.equal(request.options.headers.Accept, 'application/json');

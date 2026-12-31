@@ -1,12 +1,14 @@
 import {
+  DEEPER_TIMEOUT_MS,
   DEFAULT_SETTINGS,
   MESSAGE_TYPES,
   SETTINGS_KEY,
+  clampTimeoutMs,
   makeErrorResponse,
   normalizeSettings
 } from '../shared/protocol.js';
 import { normalizeBackendOrigin, normalizeGatewayOrigin } from '../shared/url-policy.js';
-import { analyzeLite } from './api-client.js';
+import { analyzeDeeper, analyzeLite } from './api-client.js';
 import { NavigationMonitor } from './navigation-monitor.js';
 
 let reportReady;
@@ -62,7 +64,7 @@ async function saveSettings(value) {
   const settings = {
     backendOrigin: normalizeBackendOrigin(candidate.backendOrigin),
     gatewayOrigin: normalizeGatewayOrigin(candidate.gatewayOrigin),
-    timeoutMs: Math.min(10000, Math.max(250, Math.round(candidate.timeoutMs))),
+    timeoutMs: clampTimeoutMs(candidate.timeoutMs),
     autoCheckEnabled: candidate.autoCheckEnabled,
     warningsEnabled: candidate.warningsEnabled
   };
@@ -116,6 +118,19 @@ async function handleMessage(message, sender) {
         url: message.url,
         gatewayOrigin: settings.gatewayOrigin,
         timeoutMs: settings.timeoutMs
+      });
+    }
+
+    case MESSAGE_TYPES.CHECK_URL_DEEPER: {
+      if (typeof message.url !== 'string' || !message.url.trim()) {
+        return makeErrorResponse('INVALID_URL', 'A URL is required.');
+      }
+
+      const settings = await loadSettings();
+      return await analyzeDeeper({
+        url: message.url,
+        gatewayOrigin: settings.gatewayOrigin,
+        timeoutMs: DEEPER_TIMEOUT_MS
       });
     }
 
