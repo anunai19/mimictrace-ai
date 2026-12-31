@@ -240,9 +240,9 @@ class TestBrandAnalyzer(unittest.TestCase):
 
     def test_extensible_brand_catalog_registration_and_matching(self):
         try:
-            self.assertEqual(len(get_registered_brands()), 5)
-            register_brand_reference("Wikipedia", "wikipedia.org")
             self.assertEqual(len(get_registered_brands()), 6)
+            register_brand_reference("Wikipedia", "wikipedia.org")
+            self.assertEqual(len(get_registered_brands()), 7)
             self.assertIn(("Wikipedia", "wikipedia.org"), get_registered_brands())
 
             # Canonical match against the newly registered brand
@@ -261,8 +261,68 @@ class TestBrandAnalyzer(unittest.TestCase):
             self.assertTrue(any(m["brand"] == "AcmeCorp" for m in rec_custom.observation["matches"]))
         finally:
             reset_brand_catalog()
-            self.assertEqual(len(get_registered_brands()), 5)
+            self.assertEqual(len(get_registered_brands()), 6)
 
+    def test_flipkark_lookalike_is_detected_without_overclaiming(self):
+        record = analyze_brand_impersonation("https://www.flipkark.com")
+        self.assertEqual(record.status, "observed")
+        self.assertEqual(
+            record.observation["matches"],
+            [{
+                "brand": "Flipkart",
+                "canonical_domain": "flipkart.com",
+                "method": "single_character_substitution",
+                "strength": "moderate",
+            }],
+        )
+        self.assertTrue(any("does not prove" in item for item in record.uncertainty))
+
+    def test_flipkart_canonical_and_distinct_names(self):
+        canonical = analyze_brand_impersonation("https://www.flipkart.com/")
+        self.assertEqual(canonical.observation["matches"][0]["brand"], "Flipkart")
+        self.assertEqual(
+            canonical.observation["matches"][0]["method"],
+            "canonical_domain_or_subdomain",
+        )
+        for unrelated in ("https://flipboard.com/", "https://karting.com/"):
+            with self.subTest(url=unrelated):
+                rec = analyze_brand_impersonation(unrelated)
+                self.assertEqual(rec.observation["matches"], [])
+
+    def test_flipkark_evidence_fusion_contributes_risk_with_tls_failure(self):
+        from detection.evidence_fusion import fuse_evidence
+
+        brand_record = analyze_brand_impersonation("https://www.flipkark.com").to_dict()
+        fused = fuse_evidence({
+            "url": {
+                "normalized_url": "https://www.flipkark.com/",
+                "hostname": "www.flipkark.com",
+                "features": {"uses_https": 1},
+            },
+            "prediction": {
+                "status": "available",
+                "label": "legitimate",
+                "is_phishing": False,
+            },
+            "brand": brand_record,
+            "tls": {
+                "source": "tls.certificate",
+                "status": "error",
+                "observation": {"availability": "connection_failed", "hostname": "www.flipkark.com"},
+                "uncertainty": ["The pinned TLS connection could not be completed."],
+            },
+            "html": {
+                "source": "html.static",
+                "status": "error",
+                "observation": {"availability": "tls_failed"},
+                "uncertainty": ["TLS failed."],
+            },
+        })
+        self.assertGreater(fused["risk_score"], 0)
+        self.assertEqual(fused["verdict"], "inconclusive")
+        self.assertEqual(fused["evidence_summary"]["source_statuses"]["brand"], "observed")
+        self.assertEqual(fused["evidence_summary"]["source_statuses"]["tls"], "error")
+        self.assertEqual(fused["evidence_summary"]["source_statuses"]["html"], "error")
 
 if __name__ == "__main__":
     unittest.main()

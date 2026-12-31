@@ -17,7 +17,11 @@ BRAND_CATALOG = (
     ("PayPal", "paypal.com"),
 )
 
-_EXTENDED_BRAND_CATALOG = list(BRAND_CATALOG)
+DEFAULT_ADDITIONAL_BRANDS = (
+    ("Flipkart", "flipkart.com"),
+)
+
+_EXTENDED_BRAND_CATALOG = [*BRAND_CATALOG, *DEFAULT_ADDITIONAL_BRANDS]
 
 
 def get_registered_brands():
@@ -41,6 +45,7 @@ def reset_brand_catalog():
     """Reset the extensible brand catalog back to the approved default baseline."""
     _EXTENDED_BRAND_CATALOG.clear()
     _EXTENDED_BRAND_CATALOG.extend(BRAND_CATALOG)
+    _EXTENDED_BRAND_CATALOG.extend(DEFAULT_ADDITIONAL_BRANDS)
 
 _TLD_EXTRACTOR = tldextract.TLDExtract(
     suffix_list_urls=(),
