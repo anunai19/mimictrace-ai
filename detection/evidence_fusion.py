@@ -655,11 +655,24 @@ def _build_evidence_summary(
         source_statuses[key] = _status(rec) if rec is not None else "not_run"
 
     dns = evidence.get("dns") or {}
-    dns_observed = any(
-        isinstance(v, dict) and v.get("status") == "observed"
-        for v in dns.values()
-    ) if isinstance(dns, dict) else False
-    source_statuses["dns"] = "observed" if dns_observed else "not_observed"
+    if isinstance(dns, dict) and dns:
+        dns_status = dns.get("status")
+        if isinstance(dns_status, str):
+            source_statuses["dns"] = dns_status
+        else:
+            dns_statuses = [
+                v.get("status") for v in dns.values() if isinstance(v, dict)
+            ]
+            if any(s == "observed" for s in dns_statuses):
+                source_statuses["dns"] = "observed"
+            elif dns_statuses and all(s == "not_run" for s in dns_statuses):
+                source_statuses["dns"] = "not_run"
+            elif any(s == "error" for s in dns_statuses):
+                source_statuses["dns"] = "error"
+            else:
+                source_statuses["dns"] = "not_observed"
+    else:
+        source_statuses["dns"] = "not_run"
 
     return {
         "source_statuses": source_statuses,

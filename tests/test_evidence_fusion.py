@@ -1560,3 +1560,105 @@ class TestQuickScanNotRunExplanation(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTelemetryNotRunVsFailed(unittest.TestCase):
+    """Ensure intentionally skipped telemetry reports not_run and genuine failures stay distinct."""
+
+    def test_quick_scan_skipped_infra_reports_not_run_and_quick_message(self):
+        evidence = {
+            "analysis": {
+                "features": {"uses_https": 1, "url_length": 19},
+                "prediction": {"status": "available", "is_phishing": False, "label": "legitimate"},
+            },
+            "brand": {"status": "observed", "matches": []},
+            "dns": {"status": "not_run"},
+            "domain": {"status": "not_run"},
+            "tls": {"status": "not_run"},
+            "html": {"status": "not_run"},
+            "relationships": {"status": "not_run"},
+            "visual": {"status": "not_run"},
+        }
+        res = fuse_evidence(evidence)
+        statuses = res["evidence_summary"]["source_statuses"]
+        self.assertEqual(statuses["dns"], "not_run")
+        self.assertEqual(statuses["domain"], "not_run")
+        self.assertEqual(statuses["tls"], "not_run")
+        self.assertEqual(statuses["html"], "not_run")
+        self.assertEqual(res["verdict"], "inconclusive")
+        self.assertEqual(res["risk_level"], "inconclusive")
+        self.assertEqual(
+            res["verdict_reason"],
+            "Quick Scan checks URL features, the ML model, and brand signals only; "
+            "DNS, TLS, WHOIS, and HTML inspection were not run. Because live infrastructure "
+            "was not verified, this overall assessment remains inconclusive.",
+        )
+
+    def test_missing_or_empty_dns_reports_not_run(self):
+        for dns_val in (None, {}):
+            res = fuse_evidence({"dns": dns_val, "domain": {"status": "not_run"}, "tls": {"status": "not_run"}, "html": {"status": "not_run"}})
+            self.assertEqual(res["evidence_summary"]["source_statuses"]["dns"], "not_run")
+            self.assertEqual(res["verdict"], "inconclusive")
+
+    def test_dns_error_reports_error_not_not_run(self):
+        res = fuse_evidence({
+            "dns": {"a": {"status": "error"}, "mx": {"status": "error"}},
+            "domain": {"status": "observed"},
+            "tls": {"status": "observed"},
+            "html": {"status": "observed"},
+        })
+        self.assertEqual(res["evidence_summary"]["source_statuses"]["dns"], "error")
+
+    def test_tls_error_reports_infra_failed_and_never_safe(self):
+        res = fuse_evidence({
+            "analysis": {
+                "features": {"uses_https": 1},
+                "prediction": {"status": "available", "is_phishing": False, "label": "legitimate"},
+            },
+            "brand": {"status": "observed", "matches": []},
+            "dns": {"status": "not_run"},
+            "domain": {"status": "not_run"},
+            "tls": {"status": "error"},
+            "html": {"status": "not_run"},
+        })
+        self.assertEqual(res["verdict"], "inconclusive")
+        self.assertIn("failed during inspection", res["verdict_reason"])
+
+    def test_whois_domain_error_reports_infra_failed_and_never_safe(self):
+        res = fuse_evidence({
+            "analysis": {
+                "features": {"uses_https": 1},
+                "prediction": {"status": "available", "is_phishing": False, "label": "legitimate"},
+            },
+            "brand": {"status": "observed", "matches": []},
+            "dns": {"status": "not_run"},
+            "domain": {"status": "error"},
+            "tls": {"status": "not_run"},
+            "html": {"status": "not_run"},
+        })
+        self.assertEqual(res["verdict"], "inconclusive")
+        self.assertIn("failed during inspection", res["verdict_reason"])
+
+    def test_deeper_scan_observed_telemetry_stays_conclusive(self):
+        res = fuse_evidence({
+            "analysis": {
+                "features": {"uses_https": 1},
+                "prediction": {"status": "available", "is_phishing": False, "label": "legitimate"},
+            },
+            "brand": {"status": "observed", "matches": []},
+            "dns": {"a": {"status": "observed"}},
+            "domain": {"status": "observed", "registration_age_days": 3650},
+            "tls": {"status": "observed", "is_valid": True, "hostname_match": True},
+            "html": {"status": "observed"},
+            "relationships": {"status": "observed"},
+            "visual": {"status": "not_run"},
+        })
+        statuses = res["evidence_summary"]["source_statuses"]
+        self.assertEqual(statuses["dns"], "observed")
+        self.assertEqual(statuses["domain"], "observed")
+        self.assertEqual(statuses["tls"], "observed")
+        self.assertEqual(statuses["html"], "observed")
+        self.assertEqual(statuses["visual"], "not_run")
+        self.assertEqual(res["verdict"], "likely_safe")
+        self.assertEqual(res["assessment_state"], "conclusive")
+        self.assertEqual(res["evidence_sufficiency"], "sufficient")

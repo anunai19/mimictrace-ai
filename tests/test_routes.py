@@ -846,7 +846,12 @@ class TestAnalyzeLiteRoute(unittest.TestCase):
         self.assertEqual(fuse_mock.call_count, 1)
 
         fusion_input = fuse_mock.call_args[0][0]
-        self.assertEqual(set(fusion_input), {"analysis", "brand"})
+        self.assertEqual(
+            set(fusion_input),
+            {"analysis", "brand", "dns", "domain", "tls", "html", "relationships", "visual"},
+        )
+        for skipped_key in ("dns", "domain", "tls", "html", "relationships", "visual"):
+            self.assertEqual(fusion_input[skipped_key], {"status": "not_run"})
         self.assertEqual(
             set(fusion_input["analysis"]),
             {"features", "prediction"}

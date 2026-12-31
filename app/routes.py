@@ -278,6 +278,12 @@ def analyze_lite():
                 "prediction": result.get("prediction"),
             },
             "brand": brand_evidence,
+            "dns": {"status": "not_run"},
+            "domain": {"status": "not_run"},
+            "tls": {"status": "not_run"},
+            "html": {"status": "not_run"},
+            "relationships": {"status": "not_run"},
+            "visual": {"status": "not_run"},
         }
         risk_assessment = fuse_evidence(fusion_input)
 
